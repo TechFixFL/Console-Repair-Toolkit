@@ -30,7 +30,7 @@
 
 ---
 
-## Main Tab 1: PlayStation 5 (5 Sub-Tabs)
+## Main Tab 1: PlayStation 5 (6 Sub-Tabs)
 
 ### 1. NOR Info & Offline UART Error Log
 - Inspects any 2 MB (`2,097,152`-byte) PS5 NOR dump: motherboard revision & Board ID, HDMI IC byte (`0x1C4062`: Realtek `RTD2175P` `0x01` vs Panasonic/Nuvoton `MN864739` `0xFF`) & `0x1C41FE` checksum, edition, active boot slot, SKU/region, serials, firmware versions, LAN/Wi-Fi MACs, and MD5.
@@ -53,6 +53,11 @@
 
 ### 5. NOR Diff & Verify
 - Byte-by-byte 2 MB NOR comparison with MD5 hashes, HDMI/Identity & Config block checks, PS5 NOR region mapping, handoff to Sub-Tab 1, and TXT export.
+
+### 6. Power Rails & Board Map (Per-Revision Standby / Power-On / Fuses)
+- Covers **`EDM-010`**, **`EDM-020`**, **`EDM-030`**, **`EDM-040` (Slim)**, **`EDM-052`**, and **`VSM-010` (PS5 Pro)** with filterable **Standby DC Volts**, **Power-On Switched Rails**, **SMD Fuses** (`F7001`, `F7002`, `F7003`, `F7501`, `F7520`, `F3501`, `F5401/F5402`), and **12V DCPS** current-draw signatures.
+- **Interactive Local Board Photo Annotator:** Attach your own Front/Back motherboard photos (PNG/JPG/WEBP), zoom/pan smoothly, and click to drop persistent normalized pin markers (saved privately in `%LOCALAPPDATA%\PS5_Repair_Toolkit\board_maps.json` — never committed to Git).
+- **Bench Handoff:** Includes an **Always-on-Top Pop-Out Map**, one-click **`Send to DMM Tab ->`** (which opens the board photo live alongside your DMM table with live PASS/FAIL value overlays for SCPI Meter or manual probing), and quick-links to public Repair.wiki, RetroSix, and PSDevWiki reference pages.
 
 ---
 
@@ -99,7 +104,8 @@
 ---
 
 ## Main Tab 4: Bench Diagnostics (DMM)
-- **OWON XDM1041 SCPI USB-Serial + Full Manual Mode:** Works immediately in Manual Mode (type values like `.750v` or `0.782` + `Enter`, or click `OL`/`0.000` quick buttons) and connects natively to an **OWON XDM1041** over Virtual COM (`115200` baud, two-way `CONF:DIOD`/`CONF:VOLT:DC`/`RATE F`/`MEAS1?`).
+- **Universal SCPI Meter (USB-Serial & LAN) + Full Manual Mode:** Works immediately in Manual Mode (type values like `.750v` or `0.782` + `Enter`, or click `OL`/`0.000` quick buttons) and connects natively to **SCPI Meters** over USB-Serial COM (`9600`–`115200` baud) or raw **LAN TCP (`IP:5025`)** with automatic `MEAS1?`/`MEAS?`/`READ?`/`FETC?` detection and two-way `CONF:DIOD`/`CONF:VOLT:DC`/`CONF:CONT` switching.
+- **Live-Updating Board Photo Map:** When a board chart is sent from PS5 **`6. Power Rails & Board Map`** (or attached directly), the board image opens side-by-side (or popped out Always-on-Top) with smooth zoom/pan, two-way pin selection, **live Green/Yellow/Red PASS/FAIL + measured value labels**, and one-click **Export Board PNG** for customer repair tickets.
 - **Hands-Free Probing:** Supports **Auto-Capture on Stable Reading** (re-arms on `OL` probe lift, optional **Skip GND Pins** unchecked by default, and **Pass/Fail Audio Chime**) as well as **Spacebar / USB Foot-Pedal** capture.
 - **Interactive HDMI Visual Map & Built-In Charts:** Includes **PS5 HDMI 19-Pin Diode**, **Xbox Series X|S HDMI 19-Pin Diode** (straight left-to-right `Pin 1 -> Pin 19` rear-legs/breakout diagram), **PS5 & Xbox Power Rails**, **Switch USB-C 24-Pin Breakout Diode**, **Switch M92T36/BQ24193/P13USB Rails**, and **Switch OLED eMMC (`DAT0`/`CMD`/`CLK`/`RST`)** charts with live **Green (PASS) / Yellow (WARN / differential pair Δ > 25 mV) / Red (FAIL)** highlighting.
 - **Custom Meter Calibration & Reports:** Measure any known-good board and click **Save as Custom Ref...** to save a calibrated JSON template for your exact meter, then export formatted `.txt` / `.csv` reports auto-named via the Customer/Job bar.

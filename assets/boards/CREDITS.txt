@@ -1,0 +1,16 @@
+Bundled Board Reference Photos — License & Credits
+==================================================
+
+All bundled board photographs in this directory are released under CC0 1.0 Universal (Public Domain Dedication) with zero commercial or redistribution restrictions.
+
+1. ps5_edm010_front.jpg (PlayStation 5 EDM-010 — Side A / APU Side)
+   - Author  : Fritzchens Fritz (Wikimedia Commons)
+   - Source  : https://commons.wikimedia.org/wiki/File:Sony@Motherboard@Side_A@EDM-010_(50980097732).jpg
+   - License : CC0 1.0 Universal (Public Domain)
+   - Notes   : Cropped to the full-color quadrant and resized to 2400x2100 for bench readability.
+
+2. ps5_edm010_back.jpg (PlayStation 5 EDM-010 — Side B / Clamp & GDDR6 Side)
+   - Author  : Fritzchens Fritz (Wikimedia Commons)
+   - Source  : https://commons.wikimedia.org/wiki/File:Sony@Motherboard@Side_B@EDM-010_(50980097077).jpg
+   - License : CC0 1.0 Universal (Public Domain)
+   - Notes   : Cropped to the full-color quadrant and resized to 2400x2100 for bench readability.

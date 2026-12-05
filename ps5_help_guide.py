@@ -356,6 +356,45 @@ HELP_SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         ],
     ),
     (
+        "ps5_rails",
+        "6. PS5 Power Rails",
+        [
+            ("h1", "PS5 Sub-Tab 6 — Per-Revision Power Rails, Fuses & Interactive Board Photo Map"),
+            (
+                "body",
+                "Interactive Standby vs. Power-On voltage rail guide and local board-photo annotator covering "
+                "EDM-010, EDM-020, EDM-030, EDM-040 (Slim), EDM-052, and VSM-010 (PS5 Pro).",
+            ),
+            (
+                "warn",
+                "Check SMD Fuses (0 Ω Continuity) with AC power UNPLUGGED. Measure Standby DC Volts with AC connected "
+                "(before pressing Power), and Power-On DC Volts after pressing Power (Black probe on GND, Red on test point).",
+            ),
+            ("h2", "Using Your Own Board Photos & Pin Markers"),
+            (
+                "item",
+                "Attach Board Photo (PNG/JPG)  —  Link your own overhead motherboard photo (Front or Back) for any "
+                "PS5 revision. Photo paths and pin coordinates are stored privately in %LOCALAPPDATA%\\PS5_Repair_Toolkit\\board_maps.json.",
+            ),
+            (
+                "item",
+                "Place Selected Pin on Click  —  Select any rail/fuse row (e.g., 5V_STBY or F7002), enable 'Place Selected Pin on Click', "
+                "and click that component on your board photo. Pins stay locked to the exact spot at any zoom level (scroll to zoom, right-drag to pan).",
+            ),
+            (
+                "item",
+                "Pop Out Map & Send to DMM Tab ->  —  Pop out your annotated board map as an Always-on-Top window and "
+                "click 'Send to DMM Tab ->' to open the board photo live alongside the DMM table and probe every Standby, "
+                "Power-On, or Fuse test point with your SCPI Meter (or Manual Mode).",
+            ),
+            (
+                "item",
+                "12V DCPS Quick Signatures  —  Healthy standby pulses ~320 mA then rests at ~7 mA; ~35 mA points to "
+                "1.9V/2.0V short; 175–225 mA points to SSD controller / F7520 short.",
+            ),
+        ],
+    ),
+    (
         "xbox_post",
         "Xbox 1: Live POST",
         [
@@ -624,25 +663,33 @@ HELP_SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "dmm_diag",
         "Bench DMM Charts",
         [
-            ("h1", "Main Tab 4 — Bench Diagnostics (OWON XDM1041 & Manual Diode/Voltage Charts)"),
+            ("h1", "Main Tab 4 — Bench Diagnostics (SCPI Meter & Manual Diode/Voltage Charts)"),
             (
                 "body",
                 "Guided Pass/Fail diode-mode and DC-voltage diagnostic charts for PS5, Xbox, and Nintendo Switch "
                 "(HDMI 19-pin, USB-C 24-pin breakout, M92T36/BQ/P13USB rails, OLED eMMC, and main power rails). "
-                "Works completely manually (no meter needed) and live with an OWON XDM1041 over USB Serial (115200 baud).",
+                "Works completely manually (no meter needed) and live with any SCPI Meter over USB-Serial (9600–115200 baud) "
+                "or LAN TCP (IP:5025).",
             ),
             ("warn", "Always unplug AC power completely before performing Diode-Mode measurements on a motherboard."),
-            ("h2", "1. Connecting OWON XDM1041 vs. Manual Entry"),
+            ("h2", "1. Connecting a SCPI Meter vs. Manual Entry"),
             (
                 "item",
-                "Manual Mode (No Meter Required)  —  Click any pin on the interactive HDMI diagram or table, type "
-                "a reading (e.g. '0.782', 'OL', or '0.000'), and press Enter (or click the OL / 0.000 quick buttons). "
+                "Manual Mode (No Meter Required)  —  Click any pin on the interactive HDMI diagram, Live Board Map, or table, "
+                "type a reading (e.g. '.750v', '0.782', 'OL', or '0.000'), and press Enter (or click the OL / 0.000 quick buttons). "
                 "The row highlights Green/Yellow/Red and automatically advances to the next pin.",
             ),
             (
                 "item",
-                "OWON XDM1041 SCPI Auto-Capture  —  Select the XDM1041 COM port and click Connect. The app sets "
-                "RATE F (Fast) and switches the meter automatically to CONF:DIOD or CONF:VOLT:DC for the active chart.",
+                "SCPI Meter Auto-Capture (USB-Serial or LAN)  —  Select your SCPI Meter's COM port & Baud rate (or type "
+                "'IP:5025' for LAN SCPI meters) and click Connect SCPI Meter. The app auto-detects MEAS1?/MEAS?/READ?/FETC? "
+                "and switches the meter to CONF:DIOD or CONF:VOLT:DC for the active chart.",
+            ),
+            (
+                "item",
+                "Live Board Photo Map  —  Charts sent from PS5 '6. Power Rails & Board Map' automatically open their board "
+                "photo side-by-side (or pop it out Always-on-Top). Pins update live in Green/Yellow/Red with measured values, "
+                "and you can export an annotated PNG snapshot for customer tickets.",
             ),
             (
                 "item",

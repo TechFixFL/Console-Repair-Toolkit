@@ -67,7 +67,7 @@ $hasOrigin = (git remote) -contains "origin"
 if (-not $hasOrigin) {
     $visibility = if ($Private) { "--private" } else { "--public" }
     Write-Host "Creating GitHub repository '$RepoName' ($visibility) and pushing main..."
-    gh repo create $RepoName $visibility --source . --remote origin --push --description "[Active Development — expect bugs & missing features] All-in-one Windows console repair toolkit for PS5, Xbox One/Series X|S, Nintendo Switch, Bench DMM (OWON XDM1041), and IC Reference."
+    gh repo create $RepoName $visibility --source . --remote origin --push --description "[Active Development — expect bugs & missing features] All-in-one Windows console repair toolkit for PS5, Xbox One/Series X|S, Nintendo Switch, Bench DMM (SCPI Meter), and IC Reference."
 } else {
     Write-Host "Pushing commits to origin/main..."
     git push -u origin main

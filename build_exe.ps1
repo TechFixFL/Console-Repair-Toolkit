@@ -26,6 +26,12 @@ if (Test-Path $dllPath) {
     Write-Warning "CH341DLLA64.DLL not found in $root — building without bundled CH341A DLL."
 }
 
+$boardsDir = Join-Path $root "assets\boards"
+if (Test-Path $boardsDir) {
+    Write-Host "Bundling CC0 board reference photos from assets\boards..."
+    $argsList += @("--add-data", "$boardsDir;assets\boards")
+}
+
 $argsList += (Join-Path $root "ps5_repair_toolkit_gui.py")
 
 & $pyinstaller @argsList

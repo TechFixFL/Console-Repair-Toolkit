@@ -1,4 +1,4 @@
-"""Bench Diagnostics Core: OWON XDM1041 SCPI Driver, Diagnostic Charts, Pass/Fail Engine & Exporters."""
+"""Bench Diagnostics Core: Universal SCPI Multimeter Driver (USB-Serial & LAN), Charts, Pass/Fail Engine & Exporters."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+import socket
 import threading
 import time
 from dataclasses import asdict, dataclass, field
@@ -22,7 +23,11 @@ except ImportError:
     serial = None  # type: ignore[assignment]
     PYSERIAL_AVAILABLE = False
 
-XDM1041_DEFAULT_BAUD = 115200
+SCPI_DEFAULT_BAUD = 115200
+XDM1041_DEFAULT_BAUD = SCPI_DEFAULT_BAUD  # Backward-compatible alias
+SCPI_BAUDRATES = (115200, 57600, 38400, 19200, 9600)
+SCPI_DEFAULT_TCP_PORT = 5025
+SCPI_MEAS_CANDIDATES = ("MEAS1?", "MEAS?", "READ?", "FETC?")
 OL_THRESHOLD = 1.0e8  # SCPI meters return 9.9E+37 / 1E+38 for OL
 TMDS_PAIR_WARN_DELTA = 0.025  # 25 mV asymmetry triggers WARN on HDMI differential pairs
 
@@ -112,6 +117,8 @@ class DiagnosticChartTemplate:
     probe_instructions: str
     points: list[TestPointSpec] = field(default_factory=list)
     is_custom: bool = False
+    board_image_path: str = ""
+    board_pins: dict[str, tuple[float, float]] = field(default_factory=dict)
 
 
 @dataclass
@@ -310,6 +317,12 @@ def load_custom_templates() -> list[DiagnosticChartTemplate]:
         try:
             raw = json.loads(p.read_text(encoding="utf-8"))
             pts = [TestPointSpec(**item) for item in raw.get("points", [])]
+            raw_pins = raw.get("board_pins") or {}
+            bpins: dict[str, tuple[float, float]] = {}
+            if isinstance(raw_pins, dict):
+                for pid, xy in raw_pins.items():
+                    if isinstance(xy, (list, tuple)) and len(xy) == 2:
+                        bpins[str(pid)] = (float(xy[0]), float(xy[1]))
             out.append(
                 DiagnosticChartTemplate(
                     template_id=str(raw["template_id"]),
@@ -320,6 +333,8 @@ def load_custom_templates() -> list[DiagnosticChartTemplate]:
                     probe_instructions=str(raw.get("probe_instructions", "")),
                     points=pts,
                     is_custom=True,
+                    board_image_path=str(raw.get("board_image_path", "")),
+                    board_pins=bpins,
                 )
             )
         except Exception:
@@ -410,6 +425,8 @@ def create_calibrated_template(
         probe_instructions=base.probe_instructions,
         points=new_pts,
         is_custom=True,
+        board_image_path=base.board_image_path,
+        board_pins=dict(base.board_pins),
     )
 
 
@@ -598,7 +615,7 @@ class StableReadingTracker:
 
 
 # =============================================================================
-# OWON XDM1041 SCPI SERIAL CLIENT (PLUG-AND-PLAY VIRTUAL COM PORT)
+# UNIVERSAL SCPI MULTIMETER CLIENT (USB-SERIAL COM & RAW TCP/LAN PORT 5025)
 # =============================================================================
 def list_dmm_serial_ports() -> list[tuple[str, str]]:
     if not PYSERIAL_AVAILABLE:
@@ -610,11 +627,39 @@ def list_dmm_serial_ports() -> list[tuple[str, str]]:
     return out
 
 
-class OwonXdm1041Client:
-    """Thread-safe SCPI USB-Serial client for OWON XDM1041 (115200 8N1, CRLF)."""
+def parse_lan_target(target: str) -> tuple[str, int] | None:
+    """Return (host, port) if target looks like a LAN SCPI endpoint (e.g. '192.168.1.50:5025' or '192.168.1.50')."""
+    s = target.strip()
+    if not s or s.upper().startswith("COM"):
+        return None
+    if ":" in s:
+        host, port_str = s.rsplit(":", 1)
+        if host and port_str.isdigit():
+            return host.strip(), int(port_str)
+    if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", s):
+        return s, SCPI_DEFAULT_TCP_PORT
+    return None
+
+
+def probe_scpi_meas_command(query_fn: Callable[[str], str], mode: str = "DIOD") -> str:
+    """Auto-detect which SCPI measurement query a meter responds to (MEAS1?, MEAS?, READ?, FETC?)."""
+    for cmd in SCPI_MEAS_CANDIDATES:
+        try:
+            resp = query_fn(cmd)
+        except Exception:
+            continue
+        if resp and parse_reading_input(resp, mode=mode, source="meter") is not None:
+            return cmd
+    return "MEAS1?"
+
+
+class ScpiMultimeterClient:
+    """Thread-safe SCPI client supporting USB-Serial Virtual COM (9600–115200) and LAN TCP (port 5025)."""
 
     def __init__(self) -> None:
         self._ser = None
+        self._sock: socket.socket | None = None
+        self._sock_file = None
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -624,45 +669,51 @@ class OwonXdm1041Client:
 
     @property
     def is_connected(self) -> bool:
+        if self._sock is not None:
+            return True
         return self._ser is not None and bool(getattr(self._ser, "is_open", False))
 
     def connect(
         self,
         port: str,
-        baudrate: int = XDM1041_DEFAULT_BAUD,
+        baudrate: int = SCPI_DEFAULT_BAUD,
         initial_mode: str = "DIOD",
         on_reading: Callable[[DmmReading], None] | None = None,
         on_disconnect: Callable[[str], None] | None = None,
     ) -> str:
-        if not PYSERIAL_AVAILABLE:
-            raise RuntimeError("pyserial is not installed.")
         self.disconnect()
-        self._ser = serial.Serial(
-            port=port,
-            baudrate=baudrate,
-            bytesize=serial.EIGHTBITS,
-            parity=serial.PARITY_NONE,
-            stopbits=serial.STOPBITS_ONE,
-            timeout=0.5,
-            write_timeout=1.0,
-        )
-        time.sleep(0.1)
-        self._ser.reset_input_buffer()
+        lan = parse_lan_target(port)
+        if lan is not None:
+            host, tcp_port = lan
+            sock = socket.create_connection((host, tcp_port), timeout=2.5)
+            sock.settimeout(1.0)
+            self._sock = sock
+            self._sock_file = sock.makefile("rb")
+        else:
+            if not PYSERIAL_AVAILABLE:
+                raise RuntimeError("pyserial is not installed.")
+            self._ser = serial.Serial(
+                port=port,
+                baudrate=baudrate,
+                bytesize=serial.EIGHTBITS,
+                parity=serial.PARITY_NONE,
+                stopbits=serial.STOPBITS_ONE,
+                timeout=0.5,
+                write_timeout=1.0,
+            )
+            time.sleep(0.1)
+            self._ser.reset_input_buffer()
+
         self.idn = self.query("*IDN?") or f"SCPI Meter ({port})"
         self._mode = initial_mode
-        # Set Fast sample rate for responsive hands-free diode capture
+        # Attempt fast sample rate (supported on OWON & several SCPI bench meters; safely ignored if unsupported)
         try:
             self.write("RATE F")
         except Exception:
             pass
         self.set_mode(initial_mode)
 
-        # Probe MEAS1? vs MEAS? once
-        probe = self.query("MEAS1?")
-        if not probe:
-            self._meas_cmd = "MEAS?"
-        else:
-            self._meas_cmd = "MEAS1?"
+        self._meas_cmd = probe_scpi_meas_command(self.query, mode=initial_mode)
 
         self._stop_event.clear()
         self._thread = threading.Thread(
@@ -676,6 +727,18 @@ class OwonXdm1041Client:
     def disconnect(self) -> None:
         self._stop_event.set()
         with self._lock:
+            if self._sock_file is not None:
+                try:
+                    self._sock_file.close()
+                except Exception:
+                    pass
+                self._sock_file = None
+            if self._sock is not None:
+                try:
+                    self._sock.close()
+                except Exception:
+                    pass
+                self._sock = None
             if self._ser is not None:
                 try:
                     self._ser.close()
@@ -684,18 +747,27 @@ class OwonXdm1041Client:
                 self._ser = None
 
     def write(self, cmd: str) -> None:
+        payload = (cmd.strip() + "\r\n").encode("ascii", errors="ignore")
         with self._lock:
             if not self.is_connected:
-                raise RuntimeError("Multimeter is not connected.")
-            self._ser.write((cmd.strip() + "\r\n").encode("ascii", errors="ignore"))
-            self._ser.flush()
+                raise RuntimeError("SCPI Meter is not connected.")
+            if self._sock is not None:
+                self._sock.sendall(payload)
+            else:
+                self._ser.write(payload)
+                self._ser.flush()
 
     def query(self, cmd: str) -> str:
+        payload = (cmd.strip() + "\r\n").encode("ascii", errors="ignore")
         with self._lock:
             if not self.is_connected:
-                raise RuntimeError("Multimeter is not connected.")
+                raise RuntimeError("SCPI Meter is not connected.")
+            if self._sock is not None and self._sock_file is not None:
+                self._sock.sendall(payload)
+                raw = self._sock_file.readline()
+                return raw.decode("ascii", errors="replace").strip()
             self._ser.reset_input_buffer()
-            self._ser.write((cmd.strip() + "\r\n").encode("ascii", errors="ignore"))
+            self._ser.write(payload)
             self._ser.flush()
             raw = self._ser.readline()
             return raw.decode("ascii", errors="replace").strip()
@@ -731,6 +803,9 @@ class OwonXdm1041Client:
             self.disconnect()
             if on_disconnect:
                 on_disconnect(reason)
+
+
+OwonXdm1041Client = ScpiMultimeterClient  # Backward-compatible alias
 
 
 # =============================================================================
