@@ -1,0 +1,35 @@
+# Python virtual environments & bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# PyInstaller build outputs & machine-specific spec files
+build/
+dist/
+*.spec
+
+# Customer NOR dumps, SSD images, logs, and repair exports (never commit customer data)
+*.bin
+*.img
+*.csv
+*.log
+*_ErrorLog.txt
+*_Diff_Report.txt
+*_Report.txt
+*_Xbox_POSTLog.txt
+*_Switch_Diag_Checklist.txt
+
+# Local workstation / private automation files (contain local user paths)
+GEMINI.md
+publish_to_onedrive.ps1
+
+# Proprietary third-party WCH DLL (bundled into GitHub Release .exe instead)
+CH341DLLA64.DLL
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
