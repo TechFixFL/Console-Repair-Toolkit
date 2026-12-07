@@ -249,13 +249,13 @@ class XboxSeriesSsdClonerTab:
         mode = self.src_mode_var.get()
         if mode == "disk":
             self.row_src_img.pack_forget()
-            if not self.row_src_disk.winfo_ismapped():
+            if self.row_src_disk.winfo_manager() != "pack":
                 self.row_src_disk.pack(fill="x", pady=(0, 5))
             self.preset_cb.config(state="readonly")
             self.btn_backup.config(state="normal" if not self.busy else "disabled")
         else:
             self.row_src_disk.pack_forget()
-            if not self.row_src_img.winfo_ismapped():
+            if self.row_src_img.winfo_manager() != "pack":
                 self.row_src_img.pack(fill="x", pady=(0, 5))
             self.preset_cb.config(state="disabled")
             self.btn_backup.config(state="disabled")

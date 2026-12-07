@@ -6,11 +6,11 @@
 
 ## Included Binary
 - **`Console_Repair_Toolkit.exe`** (Windows 64-bit standalone executable — includes Python runtime, Tkinter UI, `Pillow`, `pyserial`, CC0 `EDM-010` board photos, and 64-bit `CH341DLLA64.DLL`)
-- **SHA-256:** `2EA3262EA455EC43F67F963CEFA120F896EB2C830202D66007EEA1A3B60F2BCD`
+- **SHA-256:** `A816FDEA64266FA5371B8C964B79A08946FC54477724CEDF74EE85F385893251`
 
 ## What's New in v1.0.1
 - **PS5 Sub-Tab 6 — Power Rails & Interactive Board Map:** Per-revision (`EDM-010`, `EDM-020`, `EDM-030`, `EDM-040`, `EDM-052`, `VSM-010`) Standby & Power-On voltage rails, SMD fuses (`F7001`, `F7002`, `F7003`, `F5401`, `F5402`, `F3501`, `F7501`, `F7520`), 12V DCPS bench signatures, bundled CC0 `EDM-010` Front & Back photos with verified component-pad markers, smooth viewport zoom (up to `1000%`), drag-pan, adjustable pin size (`2–14 px`), `Reset Defaults`, Always-on-Top Pop-Out Map, and local photo attachment (`%LOCALAPPDATA%`).
-- **Live-Updating Board Photo Map in `Bench Diagnostics (DMM)`:** Clicking `Send to DMM Tab ->` from PS5 Board Map automatically opens the board photo side-by-side (or popped out Always-on-Top) with two-way pin selection, **live Green/Yellow/Red PASS/FAIL + measured value labels**, and **Export Board PNG** for customer tickets.
+- **Live-Updating Board Photo Map in `Bench Diagnostics (DMM)`:** Clicking `Send to DMM Tab ->` from PS5 Board Map automatically opens the board photo side-by-side (or popped out Always-on-Top) with two-way pin selection, **live Green/Yellow/Red PASS/FAIL + measured value labels**, and **Export Board PNG** for customer tickets (and cleanly hides the 19-pin HDMI strip whenever non-HDMI charts are sent from another tab).
 - **Universal `SCPI Meter` Support & Console-Grouped Test Chart Dropdown:** Generalized DMM meter interface to **`SCPI Meter`** with selectable Baud rate (`9600–115200`), raw **LAN TCP (`IP:5025`)** support, automatic `MEAS1?`/`MEAS?`/`READ?`/`FETC?` query probing, and Test Charts cleanly organized under `── PlayStation 5 ──`, `── Xbox ──`, `── Nintendo Switch ──`, and `── Custom / Shared Charts ──` headers.
 
 ## Highlights

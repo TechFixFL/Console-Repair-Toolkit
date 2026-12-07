@@ -609,11 +609,10 @@ class BenchDiagnosticsPanel:
         self.stability_tracker.reset(armed=True)
 
         if tpl.visual_type == "hdmi19":
-            if not self.hdmi_canvas.winfo_ismapped():
+            if self.hdmi_canvas.winfo_manager() != "pack":
                 self.hdmi_canvas.pack(fill="x")
         else:
-            if self.hdmi_canvas.winfo_ismapped():
-                self.hdmi_canvas.pack_forget()
+            self.hdmi_canvas.pack_forget()
 
         # Load attached board photo if present on this template, and auto-show Board Map side-by-side!
         self._load_template_board_image(tpl)
