@@ -34,42 +34,186 @@ PLATFORM_FILTERS = ["All", "PS5", "Xbox", "Switch", "Shared"]
 # =============================================================================
 # SHARED VISUAL IC PACKAGE RENDERER (USED IN MAIN TAB & POP-OUT WINDOWS)
 # =============================================================================
+def _bind_frame_wraplength(
+    container: tk.Misc,
+    label: ttk.Label,
+    sibling_widgets: list[tk.Widget],
+    extra_pad: int = 20,
+    min_wrap: int = 120,
+) -> None:
+    """Dynamically wrap a ttk.Label to fit remaining horizontal space inside its container."""
+    state = {"last": 0}
+
+    def _update(event=None) -> None:
+        cw = event.width if event is not None else container.winfo_width()
+        if cw <= 1:
+            return
+        used = sum(w.winfo_reqwidth() + 8 for w in sibling_widgets if w.winfo_exists())
+        avail = max(min_wrap, cw - used - extra_pad)
+        if abs(avail - state["last"]) > 4:
+            state["last"] = avail
+            label.configure(wraplength=avail)
+
+    container.bind("<Configure>", _update, add="+")
+
+
+def _fit_single_line(text: str, max_px: int, font_size: int) -> str:
+    """Trim a short label cleanly with an ellipsis only when it cannot fit on one line."""
+    char_px = max(4.2, font_size * 0.64)
+    max_chars = max(3, int(max_px / char_px))
+    if len(text) <= max_chars:
+        return text
+    return text[: max_chars - 1].rstrip() + "…"
+
+
+def _draw_diagram_header(
+    canvas: tk.Canvas,
+    w: int,
+    entry: IcReferenceEntry,
+) -> int:
+    """Draw wrapped diagram title and color legend without overlap; return bottom Y coordinate."""
+    legend_items = [("Power", "power"), ("GND", "gnd"), ("Data", "data"), ("Ctrl/I2C", "ctrl")]
+    gap = 4
+    pill_h = 14
+    pill_w = min(54, max(36, (w - 16 - 3 * gap) // 4))
+    legend_fs = 7 if pill_w >= 46 else 6
+    legend_w = 4 * pill_w + 3 * gap
+
+    title_text = f"{entry.part_number} — {entry.package} (Top View)"
+    title_fs = 9 if w >= 360 else 8
+    single_row = w >= (legend_w + 260)
+
+    if single_row:
+        title_max_w = max(120, w - legend_w - 24)
+        tid = canvas.create_text(
+            8,
+            6,
+            anchor="nw",
+            width=title_max_w,
+            text=title_text,
+            font=("Segoe UI", title_fs, "bold"),
+            fill="#0f172a",
+        )
+        lx = w - 8
+        ly0 = 6
+        for lbl, ptype in reversed(legend_items):
+            bg, fg = PIN_TYPE_COLORS[ptype]
+            canvas.create_rectangle(lx - pill_w, ly0, lx, ly0 + pill_h, fill=bg, outline="#334155")
+            canvas.create_text(
+                lx - pill_w // 2,
+                ly0 + pill_h // 2,
+                text=lbl if pill_w >= 44 else lbl.split("/")[0],
+                font=("Segoe UI", legend_fs, "bold"),
+                fill=fg,
+            )
+            lx -= pill_w + gap
+        tb = canvas.bbox(tid)
+        title_bot = tb[3] if tb else (6 + 16)
+        legend_bot = ly0 + pill_h
+        return max(title_bot, legend_bot) + 6
+
+    # Stacked header for narrow canvases: full-width wrapped title above legend row
+    tid = canvas.create_text(
+        8,
+        5,
+        anchor="nw",
+        width=max(80, w - 16),
+        text=title_text,
+        font=("Segoe UI", title_fs, "bold"),
+        fill="#0f172a",
+    )
+    tb = canvas.bbox(tid)
+    ly0 = (tb[3] if tb else 22) + 4
+    lx = 8
+    for lbl, ptype in legend_items:
+        bg, fg = PIN_TYPE_COLORS[ptype]
+        canvas.create_rectangle(lx, ly0, lx + pill_w, ly0 + pill_h, fill=bg, outline="#334155")
+        canvas.create_text(
+            lx + pill_w // 2,
+            ly0 + pill_h // 2,
+            text=lbl if pill_w >= 44 else lbl.split("/")[0],
+            font=("Segoe UI", legend_fs, "bold"),
+            fill=fg,
+        )
+        lx += pill_w + gap
+    return ly0 + pill_h + 6
+
+
+def _draw_selected_banner(
+    canvas: tk.Canvas,
+    w: int,
+    h: int,
+    header_bottom: int,
+    sel_info: IcPinEntry | None,
+) -> int:
+    """Draw a wrapped selected-pin summary banner at the bottom and return available Y bottom."""
+    if sel_info is None or (h - header_bottom) < 105:
+        return h - 4
+
+    fs = 8 if w >= 420 else 7
+    parts = [f"Selected Pin {sel_info.pin}: {sel_info.name}"]
+    if sel_info.expected:
+        parts.append(sel_info.expected)
+    if sel_info.notes and w >= 300 and (h - header_bottom) >= 132:
+        parts.append(sel_info.notes)
+    banner = "  |  ".join(parts)
+
+    # Keep wrapped banner within ~2 lines so it never crowds out the package drawing
+    chars_per_line = max(24, int((w - 16) / max(4.5, fs * 0.64)))
+    max_lines = 2 if (h - header_bottom) >= 145 else 1
+    max_chars = chars_per_line * max_lines
+    if len(banner) > max_chars:
+        banner = banner[: max_chars - 1].rstrip() + "…"
+
+    tid = canvas.create_text(
+        w // 2,
+        h - 4,
+        anchor="s",
+        justify="center",
+        width=max(100, w - 16),
+        text=banner,
+        font=("Consolas", fs, "bold"),
+        fill="#1d4ed8",
+    )
+    bb = canvas.bbox(tid)
+    return (bb[1] - 4) if bb else (h - 18)
+
+
 def draw_ic_package_diagram(
     canvas: tk.Canvas,
     entry: IcReferenceEntry,
     selected_pin: str = "",
 ) -> dict[str, tuple[int, int, int, int]]:
-    """Render an interactive top-view IC package or power-block diagram and return clickable pin rects."""
+    """Render an auto-scaling interactive top-view IC package or power-block diagram."""
     canvas.delete("all")
     hit_rects: dict[str, tuple[int, int, int, int]] = {}
-    w = max(460, canvas.winfo_width())
-    h = max(210, canvas.winfo_height())
 
-    # Legend in top-right
-    lx = w - 12
-    for lbl, ptype in reversed([("Power", "power"), ("GND", "gnd"), ("Data", "data"), ("Ctrl/I2C", "ctrl")]):
-        bg, fg = PIN_TYPE_COLORS[ptype]
-        canvas.create_rectangle(lx - 54, 6, lx, 20, fill=bg, outline="#334155")
-        canvas.create_text(lx - 27, 13, text=lbl, font=("Segoe UI", 7, "bold"), fill=fg)
-        lx -= 58
+    raw_w = canvas.winfo_width()
+    raw_h = canvas.winfo_height()
+    if raw_w <= 1:
+        try:
+            raw_w = int(float(canvas.cget("width")))
+        except (tk.TclError, ValueError):
+            raw_w = 420
+    if raw_h <= 1:
+        try:
+            raw_h = int(float(canvas.cget("height")))
+        except (tk.TclError, ValueError):
+            raw_h = 220
 
-    canvas.create_text(
-        10,
-        13,
-        anchor="w",
-        text=f"{entry.part_number} — {entry.package} (Top View)",
-        font=("Segoe UI", 9, "bold"),
-        fill="#0f172a",
-    )
+    w = max(180, raw_w)
+    h = max(140, raw_h)
 
+    header_bottom = _draw_diagram_header(canvas, w, entry)
     pin_map = {p.pin: p for p in entry.pins}
+    content_bottom = _draw_selected_banner(canvas, w, h, header_bottom, pin_map.get(selected_pin))
 
     if entry.diagram_kind == "soic8":
-        _draw_soic8(canvas, w, h, entry, pin_map, selected_pin, hit_rects)
+        _draw_soic8(canvas, w, header_bottom, content_bottom, entry, pin_map, selected_pin, hit_rects)
     elif entry.diagram_kind in ("qfn40", "qfn38", "qfn80"):
-        _draw_qfn(canvas, w, h, entry, pin_map, selected_pin, hit_rects)
+        _draw_qfn(canvas, w, header_bottom, content_bottom, entry, pin_map, selected_pin, hit_rects)
     else:
-        _draw_pmic_block(canvas, w, h, entry, selected_pin, hit_rects)
+        _draw_pmic_block(canvas, w, header_bottom, content_bottom, entry, selected_pin, hit_rects)
 
     return hit_rects
 
@@ -77,23 +221,61 @@ def draw_ic_package_diagram(
 def _draw_soic8(
     c: tk.Canvas,
     w: int,
-    h: int,
+    y_top: int,
+    y_bot: int,
     entry: IcReferenceEntry,
     pin_map: dict[str, IcPinEntry],
     selected_pin: str,
     hit_rects: dict[str, tuple[int, int, int, int]],
 ) -> None:
-    cx, cy = w // 2, h // 2 + 10
-    bw, bh = 128, 136
+    avail_h = max(60, y_bot - y_top)
+    cx = w // 2
+    cy = y_top + avail_h // 2
+
+    pad_w = max(18, min(30, int(w * 0.075)))
+    bw = max(62, min(132, int(w * 0.28)))
+    bh = max(56, min(156, int(avail_h * 0.88)))
     x0, y0, x1, y1 = cx - bw // 2, cy - bh // 2, cx + bw // 2, cy + bh // 2
 
     c.create_rectangle(x0, y0, x1, y1, fill="#1e293b", outline="#0f172a", width=2)
-    c.create_arc(cx - 14, y0 - 12, cx + 14, y0 + 12, start=180, extent=180, fill="#f8fafc", outline="#94a3b8")
-    c.create_oval(x0 + 12, y0 + 12, x0 + 22, y0 + 22, fill="#f8fafc", outline="")
-    c.create_text(cx, cy - 8, text=entry.part_number, font=("Consolas", 10, "bold"), fill="#f8fafc")
-    c.create_text(cx, cy + 10, text="SOIC-8", font=("Segoe UI", 8), fill="#cbd5e1")
+    notch_r = max(6, min(14, bw // 9))
+    c.create_arc(cx - notch_r, y0 - notch_r + 2, cx + notch_r, y0 + notch_r - 2, start=180, extent=180, fill="#f8fafc", outline="#94a3b8")
+    dot_d = max(5, min(10, bw // 13))
+    c.create_oval(x0 + 8, y0 + 8, x0 + 8 + dot_d, y0 + 8 + dot_d, fill="#f8fafc", outline="")
+
+    body_fs = 10 if bw >= 110 else (8 if bw >= 82 else 7)
+    sub_fs = 8 if bw >= 96 else 7
+    pid_txt = c.create_text(
+        cx,
+        cy - (6 if bh >= 74 else 0),
+        width=max(44, bw - 10),
+        justify="center",
+        text=entry.part_number,
+        font=("Consolas", body_fs, "bold"),
+        fill="#f8fafc",
+    )
+    if bh >= 74:
+        pb = c.bbox(pid_txt)
+        sub_y = (pb[3] + 2) if pb else (cy + 6)
+        if sub_y + 10 <= y1:
+            c.create_text(cx, sub_y, anchor="n", text="SOIC-8", font=("Segoe UI", sub_fs), fill="#cbd5e1")
 
     step = bh / 4.0
+    pad_half_h = max(6, min(11, int(step * 0.36)))
+    pin_num_fs = 9 if (pad_w >= 24 and pad_half_h >= 9) else 7
+    left_label_w = max(36, (x0 - pad_w) - 10)
+    right_label_w = max(36, w - (x1 + pad_w) - 10)
+    lbl_fs = 8 if min(left_label_w, right_label_w) >= 105 else (7 if min(left_label_w, right_label_w) >= 64 else 6)
+    line_h = max(10, int(lbl_fs * 1.55))
+    max_lbl_lines = 1 if step < (line_h * 2 + 2) else 2
+
+    def _fit_soic_label(text: str, avail_w: int) -> str:
+        cpl = max(5, int(avail_w / max(4.2, lbl_fs * 0.64)))
+        cap = cpl * max_lbl_lines
+        if len(text) <= cap:
+            return text
+        return text[: cap - 1].rstrip() + "…"
+
     # Left side: pins 1..4 top-to-bottom; Right side: pins 8..5 top-to-bottom
     for i in range(4):
         py = int(y0 + (i + 0.5) * step)
@@ -106,52 +288,50 @@ def _draw_soic8(
             out_w = 3 if is_sel else 1
 
             if side == "L":
-                rx0, ry0, rx1, ry1 = x0 - 30, py - 11, x0, py + 11
+                rx0, ry0, rx1, ry1 = x0 - pad_w, py - pad_half_h, x0, py + pad_half_h
                 c.create_rectangle(rx0, ry0, rx1, ry1, fill=bg, outline=out_col, width=out_w)
-                c.create_text((rx0 + rx1) // 2, py, text=pnum, font=("Consolas", 9, "bold"), fill=fg)
+                c.create_text((rx0 + rx1) // 2, py, text=pnum, font=("Consolas", pin_num_fs, "bold"), fill=fg)
                 if pinfo:
-                    c.create_text(rx0 - 6, py, anchor="e", text=pinfo.name, font=("Consolas", 8, "bold"), fill="#0f172a")
-                hit_rects[pnum] = (rx0 - 110, ry0, rx1, ry1)
+                    c.create_text(
+                        rx0 - 5,
+                        py,
+                        anchor="e",
+                        justify="right",
+                        width=left_label_w,
+                        text=_fit_soic_label(pinfo.name, left_label_w),
+                        font=("Consolas", lbl_fs, "bold"),
+                        fill="#b91c1c" if is_sel else "#0f172a",
+                    )
+                hit_rects[pnum] = (4, ry0 - 2, rx1, ry1 + 2)
             else:
-                rx0, ry0, rx1, ry1 = x1, py - 11, x1 + 30, py + 11
+                rx0, ry0, rx1, ry1 = x1, py - pad_half_h, x1 + pad_w, py + pad_half_h
                 c.create_rectangle(rx0, ry0, rx1, ry1, fill=bg, outline=out_col, width=out_w)
-                c.create_text((rx0 + rx1) // 2, py, text=pnum, font=("Consolas", 9, "bold"), fill=fg)
+                c.create_text((rx0 + rx1) // 2, py, text=pnum, font=("Consolas", pin_num_fs, "bold"), fill=fg)
                 if pinfo:
-                    c.create_text(rx1 + 6, py, anchor="w", text=pinfo.name, font=("Consolas", 8, "bold"), fill="#0f172a")
-                hit_rects[pnum] = (rx0, ry0, rx1 + 110, ry1)
+                    c.create_text(
+                        rx1 + 5,
+                        py,
+                        anchor="w",
+                        justify="left",
+                        width=right_label_w,
+                        text=_fit_soic_label(pinfo.name, right_label_w),
+                        font=("Consolas", lbl_fs, "bold"),
+                        fill="#b91c1c" if is_sel else "#0f172a",
+                    )
+                hit_rects[pnum] = (rx0, ry0 - 2, w - 4, ry1 + 2)
 
 
 def _draw_qfn(
     c: tk.Canvas,
     w: int,
-    h: int,
+    y_top: int,
+    y_bot: int,
     entry: IcReferenceEntry,
     pin_map: dict[str, IcPinEntry],
     selected_pin: str,
     hit_rects: dict[str, tuple[int, int, int, int]],
 ) -> None:
-    cx, cy = w // 2, h // 2 + 4
-    side = min(152, h - 72)
-    x0, y0, x1, y1 = cx - side // 2, cy - side // 2, cx + side // 2, cy + side // 2
-
-    # Package body
-    c.create_rectangle(x0, y0, x1, y1, fill="#1e293b", outline="#0f172a", width=2)
-    # Pin 1 dot (top-left corner; pins run counter-clockwise: L -> B -> R -> T)
-    c.create_oval(x0 + 7, y0 + 7, x0 + 15, y0 + 15, fill="#f8fafc", outline="")
-
-    # Exposed center thermal GND pad
-    ep_s = int(side * 0.44)
-    ex0, ey0, ex1, ey1 = cx - ep_s // 2, cy - ep_s // 2, cx + ep_s // 2, cy + ep_s // 2
-    ep_sel = (selected_pin == "E-Pad")
-    c.create_rectangle(
-        ex0, ey0, ex1, ey1,
-        fill="#334155",
-        outline="#facc15" if ep_sel else "#94a3b8",
-        width=3 if ep_sel else 1,
-    )
-    c.create_text(cx, cy - 8, text=entry.part_number, font=("Consolas", 8, "bold"), fill="#f8fafc")
-    c.create_text(cx, cy + 7, text="E-Pad (GND)", font=("Segoe UI", 7), fill="#cbd5e1")
-    hit_rects["E-Pad"] = (ex0, ey0, ex1, ey1)
+    avail_h = max(60, y_bot - y_top)
 
     if entry.diagram_kind == "qfn40":
         counts = (10, 10, 10, 10)  # Left, Bottom, Right, Top (CCW from Pin 1)
@@ -160,10 +340,98 @@ def _draw_qfn(
     else:
         counts = (20, 20, 20, 20)
 
-    numbered_mapped = sum(1 for k in pin_map if k.isdigit())
-    dense_mode = numbered_mapped > 12
+    c1_end = counts[0]
+    c2_end = c1_end + counts[1]
+    c3_end = c2_end + counts[2]
+    c4_end = c3_end + counts[3]
 
-    pad_len = 10
+    numbered_mapped = sum(1 for k in pin_map if k.isdigit())
+    dense_mode = (numbered_mapped > 12) or (w < 320) or (avail_h < 130)
+
+    def _callout_visible(pnum_str: str) -> bool:
+        return (pnum_str in pin_map) and (pnum_str == selected_pin or not dense_mode)
+
+    # Also auto-switch to selected-only callouts if any single side has too many mapped pins to fit cleanly
+    if not dense_mode:
+        side_counts = [
+            sum(1 for n in range(1, c1_end + 1) if str(n) in pin_map),
+            sum(1 for n in range(c1_end + 1, c2_end + 1) if str(n) in pin_map),
+            sum(1 for n in range(c2_end + 1, c3_end + 1) if str(n) in pin_map),
+            sum(1 for n in range(c3_end + 1, c4_end + 1) if str(n) in pin_map),
+        ]
+        if max(side_counts[0], side_counts[2]) * 16 > avail_h:
+            dense_mode = True
+        elif max(side_counts[1], side_counts[3]) * 82 > (w - 16):
+            dense_mode = True
+
+    has_top_callout = any(_callout_visible(str(n)) for n in range(c3_end + 1, c4_end + 1))
+    has_bot_callout = any(_callout_visible(str(n)) for n in range(c1_end + 1, c2_end + 1))
+
+    pad_len = max(5, min(11, int(min(w, avail_h) * 0.045)))
+    top_res = pad_len + (26 if has_top_callout else 16)
+    bot_res = pad_len + (26 if has_bot_callout else 16)
+    side_res = pad_len + max(58, min(126, int(w * 0.27)))
+
+    max_side_h = max(48, avail_h - top_res - bot_res)
+    max_side_w = max(48, w - 2 * side_res)
+    side = max(48, min(200, max_side_h, max_side_w))
+
+    cx = w // 2
+    cy = y_top + top_res + max_side_h // 2
+    x0, y0, x1, y1 = cx - side // 2, cy - side // 2, cx + side // 2, cy + side // 2
+
+    # Package body
+    c.create_rectangle(x0, y0, x1, y1, fill="#1e293b", outline="#0f172a", width=2)
+    # Pin 1 dot (top-left corner; pins run counter-clockwise: L -> B -> R -> T)
+    dot_s = max(4, min(8, side // 18))
+    c.create_oval(x0 + 5, y0 + 5, x0 + 5 + dot_s, y0 + 5 + dot_s, fill="#f8fafc", outline="")
+
+    # Exposed center thermal GND pad
+    ep_s = max(26, int(side * 0.48))
+    ex0, ey0, ex1, ey1 = cx - ep_s // 2, cy - ep_s // 2, cx + ep_s // 2, cy + ep_s // 2
+    ep_sel = (selected_pin == "E-Pad")
+    c.create_rectangle(
+        ex0, ey0, ex1, ey1,
+        fill="#334155",
+        outline="#facc15" if ep_sel else "#94a3b8",
+        width=3 if ep_sel else 1,
+    )
+    ep_fs = 8 if ep_s >= 64 else (7 if ep_s >= 46 else 6)
+    ep_sub_fs = 7 if ep_s >= 62 else 6
+    if ep_s >= 44:
+        pn_id = c.create_text(
+            cx,
+            cy - 6,
+            width=max(24, ep_s - 6),
+            justify="center",
+            text=entry.part_number,
+            font=("Consolas", ep_fs, "bold"),
+            fill="#f8fafc",
+        )
+        pb = c.bbox(pn_id)
+        sub_y = (pb[3] + 2) if pb else (cy + 4)
+        if sub_y + 10 <= ey1:
+            c.create_text(
+                cx,
+                sub_y,
+                anchor="n",
+                text="E-Pad (GND)" if ep_s >= 62 else "E-Pad",
+                font=("Segoe UI", ep_sub_fs),
+                fill="#cbd5e1",
+            )
+    else:
+        c.create_text(
+            cx,
+            cy,
+            width=max(20, ep_s - 4),
+            justify="center",
+            text=_fit_single_line(entry.part_number, ep_s - 4, ep_fs),
+            font=("Consolas", ep_fs, "bold"),
+            fill="#f8fafc",
+        )
+    hit_rects["E-Pad"] = (ex0, ey0, ex1, ey1)
+
+    callouts: dict[str, list[tuple[int, int, str, IcPinEntry, bool]]] = {"L": [], "R": [], "T": [], "B": []}
     pin_num = 1
 
     def _draw_pad(px0: int, py0: int, px1: int, py1: int, pnum_str: str, side_id: str) -> None:
@@ -177,26 +445,16 @@ def _draw_qfn(
         c.create_rectangle(px0, py0, px1, py1, fill=bg, outline=out_c, width=3 if is_sel else 1)
         if pinfo:
             hit_rects[pnum_str] = (px0 - 3, py0 - 3, px1 + 3, py1 + 3)
-            # In dense 80-pin mode, only draw callout pointer for the actively selected pin (zero overlap!)
             if is_sel or not dense_mode:
-                tag = f"P{pnum_str}: {pinfo.name.split(' ')[0]}"
-                tcol = "#b91c1c" if is_sel else "#0f172a"
-                if side_id == "L":
-                    c.create_text(px0 - 6, (py0 + py1) // 2, anchor="e", text=tag, font=("Consolas", 8 if is_sel else 7, "bold"), fill=tcol)
-                elif side_id == "R":
-                    c.create_text(px1 + 6, (py0 + py1) // 2, anchor="w", text=tag, font=("Consolas", 8 if is_sel else 7, "bold"), fill=tcol)
-                elif side_id == "T":
-                    c.create_text((px0 + px1) // 2, py0 - 8, text=tag, font=("Consolas", 8 if is_sel else 7, "bold"), fill=tcol)
-                else:
-                    c.create_text((px0 + px1) // 2, py1 + 9, text=tag, font=("Consolas", 8 if is_sel else 7, "bold"), fill=tcol)
+                callouts[side_id].append(((px0 + px1) // 2, (py0 + py1) // 2, pnum_str, pinfo, is_sel))
 
-    margin = 8
-    span = side - 2 * margin
+    margin = max(4, min(8, int(side * 0.055)))
+    span = max(20, side - 2 * margin)
 
     # Left side (top -> bottom)
     n = counts[0]
     step = span / n
-    pw = max(3, int(step * 0.62))
+    pw = max(2, int(step * 0.62))
     for i in range(n):
         py = int(y0 + margin + (i + 0.5) * step)
         _draw_pad(x0 - pad_len, py - pw // 2, x0, py + pw // 2, str(pin_num), "L")
@@ -205,7 +463,7 @@ def _draw_qfn(
     # Bottom side (left -> right)
     n = counts[1]
     step = span / n
-    pw = max(3, int(step * 0.62))
+    pw = max(2, int(step * 0.62))
     for i in range(n):
         px = int(x0 + margin + (i + 0.5) * step)
         _draw_pad(px - pw // 2, y1, px + pw // 2, y1 + pad_len, str(pin_num), "B")
@@ -214,7 +472,7 @@ def _draw_qfn(
     # Right side (bottom -> top)
     n = counts[2]
     step = span / n
-    pw = max(3, int(step * 0.62))
+    pw = max(2, int(step * 0.62))
     for i in range(n):
         py = int(y1 - margin - (i + 0.5) * step)
         _draw_pad(x1, py - pw // 2, x1 + pad_len, py + pw // 2, str(pin_num), "R")
@@ -223,43 +481,159 @@ def _draw_qfn(
     # Top side (right -> left)
     n = counts[3]
     step = span / n
-    pw = max(3, int(step * 0.62))
+    pw = max(2, int(step * 0.62))
     for i in range(n):
         px = int(x1 - margin - (i + 0.5) * step)
         _draw_pad(px - pw // 2, y0 - pad_len, px + pw // 2, y0, str(pin_num), "T")
         pin_num += 1
 
-    # Clean corner pin-number guide markers (1 / N1, N1+1 / N2, etc.)
-    c1_end = counts[0]
-    c2_end = c1_end + counts[1]
-    c3_end = c2_end + counts[2]
-    c4_end = c3_end + counts[3]
-    c.create_text(x0 - 14, y0 - 6, anchor="e", text="1", font=("Consolas", 7, "bold"), fill="#1d4ed8")
-    c.create_text(x0 - 14, y1 + 8, anchor="e", text=f"{c1_end}/{c1_end + 1}", font=("Consolas", 7, "bold"), fill="#475569")
-    c.create_text(x1 + 14, y1 + 8, anchor="w", text=f"{c2_end}/{c2_end + 1}", font=("Consolas", 7, "bold"), fill="#475569")
-    c.create_text(x1 + 14, y0 - 6, anchor="w", text=f"{c3_end}/{c4_end}", font=("Consolas", 7, "bold"), fill="#475569")
+    # Draw collision-avoiding callouts for Left & Right sides
+    left_avail = max(40, (x0 - pad_len) - 10)
+    right_avail = max(40, w - (x1 + pad_len) - 10)
+    base_fs = 7 if min(left_avail, right_avail) >= 72 else 6
+    min_dy = 15 if base_fs >= 7 else 13
 
-    # Live selected-pin detail banner at bottom of canvas
-    sel_info = pin_map.get(selected_pin)
-    if sel_info is not None:
-        banner = f"Selected Pin {sel_info.pin}: {sel_info.name}  |  {sel_info.expected}  |  {sel_info.notes}"
-        c.create_text(w // 2, h - 10, text=banner[:96], font=("Consolas", 8, "bold"), fill="#1d4ed8")
+    for side_id, avail_side_w in (("L", left_avail), ("R", right_avail)):
+        items = sorted(callouts[side_id], key=lambda item: item[1])
+        if not items:
+            continue
+        ys = [float(item[1]) for item in items]
+        y_min = float(max(y_top + 8, y0 + 2))
+        y_max = float(min(y_bot - 8, y1 - 2))
+        if y_max < y_min:
+            y_min, y_max = float(y_top + 8), float(y_bot - 8)
+        # Forward push-down pass
+        for idx in range(len(ys)):
+            if idx == 0:
+                ys[idx] = max(y_min, ys[idx])
+            else:
+                ys[idx] = max(ys[idx], ys[idx - 1] + min_dy)
+        # Backward pull-up pass if pushed past bottom
+        if ys[-1] > y_max:
+            ys[-1] = y_max
+            for idx in range(len(ys) - 2, -1, -1):
+                ys[idx] = min(ys[idx], ys[idx + 1] - min_dy)
+        for idx in range(len(ys)):
+            ys[idx] = max(y_min, min(y_max, ys[idx]))
+
+        for (pad_x, pad_y, pnum_str, pinfo, is_sel), adj_y in zip(items, ys):
+            fs = min(8, base_fs + 1) if is_sel else base_fs
+            raw_tag = f"P{pnum_str}: {pinfo.name.split(' ')[0]}"
+            tag = _fit_single_line(raw_tag, avail_side_w, fs)
+            tcol = "#b91c1c" if is_sel else "#0f172a"
+            iy = int(adj_y)
+            if side_id == "L":
+                tx = x0 - pad_len - 7
+                if abs(iy - pad_y) > 1:
+                    c.create_line(x0 - pad_len - 1, pad_y, tx + 2, iy, fill="#94a3b8", width=1)
+                c.create_text(tx, iy, anchor="e", text=tag, font=("Consolas", fs, "bold"), fill=tcol)
+            else:
+                tx = x1 + pad_len + 7
+                if abs(iy - pad_y) > 1:
+                    c.create_line(x1 + pad_len + 1, pad_y, tx - 2, iy, fill="#94a3b8", width=1)
+                c.create_text(tx, iy, anchor="w", text=tag, font=("Consolas", fs, "bold"), fill=tcol)
+
+    # Draw horizontally-spaced callouts for Top & Bottom sides with leader lines
+    for side_id in ("T", "B"):
+        items = sorted(callouts[side_id], key=lambda item: item[0])
+        if not items:
+            continue
+        per_item_max_w = max(48, min(116, (w - 16) // max(1, len(items)) - 6))
+        entries_tb = []
+        for pad_x, pad_y, pnum_str, pinfo, is_sel in items:
+            fs = min(8, base_fs + 1) if is_sel else base_fs
+            raw_tag = f"P{pnum_str}: {pinfo.name.split(' ')[0]}"
+            tag = _fit_single_line(raw_tag, per_item_max_w, fs)
+            est_w = max(36, int(len(tag) * max(4.8, fs * 0.68)) + 8)
+            entries_tb.append([float(pad_x), est_w, pad_x, pad_y, tag, fs, is_sel])
+
+        # Forward + backward horizontal separation across [6, w - 6]
+        for idx, row in enumerate(entries_tb):
+            half_w = row[1] / 2.0
+            if idx == 0:
+                row[0] = max(6.0 + half_w, row[0])
+            else:
+                prev = entries_tb[idx - 1]
+                min_x = prev[0] + prev[1] / 2.0 + half_w + 4.0
+                row[0] = max(row[0], min_x)
+        last = entries_tb[-1]
+        if last[0] + last[1] / 2.0 > w - 6:
+            last[0] = (w - 6) - last[1] / 2.0
+            for idx in range(len(entries_tb) - 2, -1, -1):
+                cur = entries_tb[idx]
+                nxt = entries_tb[idx + 1]
+                max_x = nxt[0] - nxt[1] / 2.0 - cur[1] / 2.0 - 4.0
+                cur[0] = min(cur[0], max_x)
+
+        for adj_x, est_w, pad_x, pad_y, tag, fs, is_sel in entries_tb:
+            tx = int(max(6 + est_w // 2, min(w - 6 - est_w // 2, adj_x)))
+            tcol = "#b91c1c" if is_sel else "#0f172a"
+            if side_id == "T":
+                ty = max(y_top + 7, y0 - pad_len - 13)
+                c.create_line(pad_x, y0 - pad_len - 1, tx, ty + 6, fill="#94a3b8", width=1)
+                c.create_text(tx, ty, anchor="center", text=tag, font=("Consolas", fs, "bold"), fill=tcol)
+            else:
+                ty = min(y_bot - 7, y1 + pad_len + 13)
+                c.create_line(pad_x, y1 + pad_len + 1, tx, ty - 6, fill="#94a3b8", width=1)
+                c.create_text(tx, ty, anchor="center", text=tag, font=("Consolas", fs, "bold"), fill=tcol)
+
+    # Clean corner pin-number guide markers (placed neatly inside package corners if room, else outside pads)
+    corner_fs = 7 if min(w, avail_h) >= 165 else 6
+    off_x = pad_len + 3
+    top_corner_y = max(y_top + 10, y0 - 2)
+    bot_corner_y = min(y_bot - 10, y1 + 2)
+    c.create_text(max(8, x0 - off_x), top_corner_y, anchor="se", text="1", font=("Consolas", corner_fs, "bold"), fill="#1d4ed8")
+    c.create_text(max(8, x0 - off_x), bot_corner_y, anchor="ne", text=f"{c1_end}/{c1_end + 1}", font=("Consolas", corner_fs, "bold"), fill="#475569")
+    c.create_text(min(w - 8, x1 + off_x), bot_corner_y, anchor="nw", text=f"{c2_end}/{c2_end + 1}", font=("Consolas", corner_fs, "bold"), fill="#475569")
+    c.create_text(min(w - 8, x1 + off_x), top_corner_y, anchor="sw", text=f"{c3_end}/{c4_end}", font=("Consolas", corner_fs, "bold"), fill="#475569")
 
 
 def _draw_pmic_block(
     c: tk.Canvas,
     w: int,
-    h: int,
+    y_top: int,
+    y_bot: int,
     entry: IcReferenceEntry,
     selected_pin: str,
     hit_rects: dict[str, tuple[int, int, int, int]],
 ) -> None:
-    cx, cy = w // 2, h // 2 + 12
-    bw, bh = 160, 124
+    avail_h = max(60, y_bot - y_top)
+    cx = w // 2
+    cy = y_top + avail_h // 2
+
+    lead_len = max(8, min(14, int(w * 0.03)))
+    bw = max(68, min(168, int(w * 0.28)))
+    bh = max(54, min(142, int(avail_h * 0.80)))
     x0, y0, x1, y1 = cx - bw // 2, cy - bh // 2, cx + bw // 2, cy + bh // 2
+
     c.create_rectangle(x0, y0, x1, y1, fill="#1e293b", outline="#0f172a", width=2)
-    c.create_text(cx, cy - 10, text=entry.part_number, font=("Consolas", 10, "bold"), fill="#f8fafc")
-    c.create_text(cx, cy + 10, text=entry.package[:22], font=("Segoe UI", 7), fill="#cbd5e1")
+    part_fs = 10 if bw >= 120 else (8 if bw >= 86 else 7)
+    pkg_fs = 7 if bw >= 104 else 6
+    pn_id = c.create_text(
+        cx,
+        cy - (10 if bh >= 74 else 0),
+        width=max(48, bw - 10),
+        justify="center",
+        text=entry.part_number,
+        font=("Consolas", part_fs, "bold"),
+        fill="#f8fafc",
+    )
+    if bh >= 70:
+        pb = c.bbox(pn_id)
+        pkg_y = (pb[3] + 4) if pb else (cy + 8)
+        avail_pkg_h = (y1 - 4) - pkg_y
+        if avail_pkg_h >= 12:
+            pkg_str = entry.package if avail_pkg_h >= 24 else _fit_single_line(entry.package, bw - 10, pkg_fs)
+            c.create_text(
+                cx,
+                pkg_y,
+                anchor="n",
+                width=max(48, bw - 10),
+                justify="center",
+                text=pkg_str,
+                font=("Segoe UI", pkg_fs),
+                fill="#cbd5e1",
+            )
 
     left_pins = [p for p in entry.pins if p.pin_type in ("ctrl", "gnd") or "VIN" in p.pin.upper()]
     right_pins = [p for p in entry.pins if p not in left_pins]
@@ -267,25 +641,38 @@ def _draw_pmic_block(
         mid = len(right_pins) // 2
         left_pins, right_pins = right_pins[:mid], right_pins[mid:]
 
-    for side, group in (("L", left_pins), ("R", right_pins)):
+    left_max_w = max(44, min(156, (x0 - lead_len) - 6))
+    right_max_w = max(44, min(156, (w - 6) - (x1 + lead_len)))
+
+    for side, group, pill_w in (("L", left_pins, left_max_w), ("R", right_pins, right_max_w)):
         if not group:
             continue
-        step = max(24, min(34, (h - 56) // max(1, len(group))))
-        start_y = cy - ((len(group) - 1) * step) // 2
+        k = len(group)
+        step = min(34.0, avail_h / max(1, k))
+        pill_h = max(13, min(24, int(step * 0.80)))
+        start_y = cy - ((k - 1) * step) / 2.0
+        pill_fs = 8 if (pill_w >= 96 and pill_h >= 19) else (7 if (pill_w >= 68 and pill_h >= 16) else 6)
+
         for idx, p in enumerate(group):
-            py = start_y + idx * step
+            py = int(start_y + idx * step)
             bg, fg = PIN_TYPE_COLORS.get(p.pin_type, ("#cbd5e1", "#0f172a"))
             is_sel = (p.pin == selected_pin)
             out_c = "#facc15" if is_sel else "#334155"
             out_w = 3 if is_sel else 1
+            half_h = pill_h // 2
             if side == "L":
-                bx0, by0, bx1, by1 = max(10, x0 - 150), py - 11, x0 - 14, py + 11
+                bx1 = x0 - lead_len
+                bx0 = max(6, bx1 - pill_w)
                 c.create_line(bx1, py, x0, py, fill="#475569", width=2)
             else:
-                bx0, by0, bx1, by1 = x1 + 14, py - 11, min(w - 10, x1 + 150), py + 11
+                bx0 = x1 + lead_len
+                bx1 = min(w - 6, bx0 + pill_w)
                 c.create_line(x1, py, bx0, py, fill="#475569", width=2)
+            by0, by1 = py - half_h, py + half_h
             c.create_rectangle(bx0, by0, bx1, by1, fill=bg, outline=out_c, width=out_w)
-            c.create_text((bx0 + bx1) // 2, py, text=p.pin[:16], font=("Consolas", 8, "bold"), fill=fg)
+            inner_w = max(24, (bx1 - bx0) - 6)
+            lbl_text = _fit_single_line(p.pin, inner_w, pill_fs)
+            c.create_text((bx0 + bx1) // 2, py, text=lbl_text, font=("Consolas", pill_fs, "bold"), fill=fg)
             hit_rects[p.pin] = (bx0, by0, bx1, by1)
 
 
@@ -314,46 +701,63 @@ def open_ic_popout_window(
 
     win = tk.Toplevel(root)
     win.title(f"IC Pinout — {entry.part_number} ({entry.platform})")
-    win.geometry("760x580")
-    win.minsize(640, 480)
+    win.geometry("760x600")
+    win.minsize(420, 380)
     topmost_var = tk.BooleanVar(value=True)
     win.attributes("-topmost", True)
 
     top = ttk.Frame(win, padding=(10, 8, 10, 4))
     top.pack(fill="x")
-    ttk.Label(
-        top,
-        text=f"{entry.part_number}  —  {entry.title}",
-        font=("Segoe UI", 10, "bold"),
-    ).pack(side="left")
 
     def _toggle_topmost():
         win.attributes("-topmost", bool(topmost_var.get()))
 
-    ttk.Checkbutton(top, text="Always on Top", variable=topmost_var, command=_toggle_topmost).pack(
-        side="right", padx=(8, 0)
-    )
+    top_btns: list[tk.Widget] = []
+    chk_top = ttk.Checkbutton(top, text="Always on Top", variable=topmost_var, command=_toggle_topmost)
+    chk_top.pack(side="right", padx=(8, 0))
+    top_btns.append(chk_top)
     if on_send_to_dmm is not None and entry.pins:
-        ttk.Button(
+        btn_dmm = ttk.Button(
             top,
             text="Send to DMM Tab ->",
             command=lambda e=entry: on_send_to_dmm(e),
-        ).pack(side="right", padx=(6, 0))
+        )
+        btn_dmm.pack(side="right", padx=(6, 0))
+        top_btns.append(btn_dmm)
     if attachment_path and Path(attachment_path).exists():
-        ttk.Button(
+        btn_att = ttk.Button(
             top,
             text="Open Attached File",
             command=lambda p=attachment_path: os.startfile(p),  # type: ignore[attr-defined]
-        ).pack(side="right")
+        )
+        btn_att.pack(side="right")
+        top_btns.append(btn_att)
 
+    title_lbl = ttk.Label(
+        top,
+        text=f"{entry.part_number}  —  {entry.title}",
+        font=("Segoe UI", 10, "bold"),
+        justify="left",
+        anchor="w",
+    )
+    title_lbl.pack(side="left", fill="x", expand=True)
+    _bind_frame_wraplength(top, title_lbl, top_btns, extra_pad=24, min_wrap=120)
+
+    # Resizable vertical split so diagram auto-scales cleanly as user resizes pop-out
+    v_paned = ttk.PanedWindow(win, orient="vertical")
+    v_paned.pack(fill="both", expand=True, padx=10, pady=(2, 8))
+
+    canvas_wrap = ttk.Frame(v_paned)
+    v_paned.add(canvas_wrap, weight=3)
     canvas = tk.Canvas(
-        win,
+        canvas_wrap,
+        width=1,
         height=230,
         bg="#f8fafc",
         highlightthickness=1,
         highlightbackground="#cbd5e1",
     )
-    canvas.pack(fill="x", padx=10, pady=(2, 6))
+    canvas.pack(fill="both", expand=True, pady=(0, 4))
 
     selected_state = {"pin": entry.pins[0].pin if entry.pins else "", "rects": {}}
 
@@ -363,10 +767,12 @@ def open_ic_popout_window(
     canvas.bind("<Configure>", _redraw)
 
     # Rails & faults quick strip
+    info_wrap = ttk.Frame(v_paned)
+    v_paned.add(info_wrap, weight=1)
     info_txt = scrolledtext.ScrolledText(
-        win, height=5, font=("Consolas", 8), wrap="word", bg="#f8f9fa"
+        info_wrap, height=5, font=("Consolas", 8), wrap="word", bg="#f8f9fa"
     )
-    info_txt.pack(fill="x", padx=10, pady=(0, 6))
+    info_txt.pack(fill="both", expand=True, pady=(0, 4))
     lines = [f"Package: {entry.package}  |  Replacements: {entry.replacements}"]
     if entry.power_rails:
         lines.append("Power Rails: " + "  ;  ".join(entry.power_rails))
@@ -377,8 +783,8 @@ def open_ic_popout_window(
     info_txt.configure(state="disabled")
 
     # Pinout table
-    tw = ttk.Frame(win, padding=(10, 0, 10, 8))
-    tw.pack(fill="both", expand=True)
+    tw = ttk.Frame(v_paned)
+    v_paned.add(tw, weight=3)
     cols = ("pin", "name", "type", "expected", "notes")
     tree = ttk.Treeview(tw, columns=cols, show="headings", selectmode="browse")
     for col, title, width, anchor in [
@@ -522,60 +928,77 @@ class IcReferencePanel:
 
         h1 = ttk.Frame(hdr)
         h1.pack(fill="x", pady=(0, 5))
-        ttk.Label(h1, textvariable=self.header_title_var, font=("Segoe UI", 10, "bold")).pack(side="left")
 
-        self._make_help_button(
+        btn_help = self._make_help_button(
             h1,
             "ic_ref",
             "IC / Datasheet Reference Help (Pop-Out, Attachments & DMM Handoff)",
-        ).pack(side="right", padx=(6, 0))
+        )
+        btn_help.pack(side="right", padx=(6, 0))
 
-        tk.Button(
+        btn_pop = tk.Button(
             h1,
             text="Pop Out Window",
             font=("Segoe UI", 9, "bold"),
             bg="#1a73e8",
             fg="white",
             command=self.pop_out_current,
-        ).pack(side="right", padx=(6, 0))
+        )
+        btn_pop.pack(side="right", padx=(6, 0))
 
-        tk.Button(
+        btn_dmm = tk.Button(
             h1,
             text="Send to DMM Tab ->",
             font=("Segoe UI", 9, "bold"),
             bg="#0f766e",
             fg="white",
             command=self._send_current_to_dmm,
-        ).pack(side="right", padx=(6, 0))
+        )
+        btn_dmm.pack(side="right", padx=(6, 0))
+
+        header_lbl = ttk.Label(
+            h1,
+            textvariable=self.header_title_var,
+            font=("Segoe UI", 10, "bold"),
+            justify="left",
+            anchor="w",
+        )
+        header_lbl.pack(side="left", fill="x", expand=True)
+        _bind_frame_wraplength(h1, header_lbl, [btn_help, btn_pop, btn_dmm], extra_pad=22, min_wrap=120)
 
         h2 = ttk.Frame(hdr)
         h2.pack(fill="x")
-        ttk.Button(h2, text="Attach Local PDF / Pinout Image...", command=self._attach_local_file).pack(
-            side="left", padx=(0, 6)
-        )
+        btn_att = ttk.Button(h2, text="Attach Local PDF / Pinout Image...", command=self._attach_local_file)
+        btn_att.pack(side="left", padx=(0, 6))
         self.btn_open_attach = ttk.Button(
             h2, text="Open Attached File", command=self._open_attached_file, state="disabled"
         )
         self.btn_open_attach.pack(side="left", padx=(0, 8))
-        ttk.Button(h2, text="Search / Web Datasheet", command=self._open_web_datasheet).pack(side="left", padx=(0, 10))
-        ttk.Label(h2, textvariable=self.attach_label_var, font=("Consolas", 8), foreground="#4b5563").pack(
-            side="left", fill="x", expand=True
+        btn_web = ttk.Button(h2, text="Search / Web Datasheet", command=self._open_web_datasheet)
+        btn_web.pack(side="left", padx=(0, 10))
+        attach_lbl = ttk.Label(
+            h2,
+            textvariable=self.attach_label_var,
+            font=("Consolas", 8),
+            foreground="#4b5563",
+            justify="left",
+            anchor="w",
         )
+        attach_lbl.pack(side="left", fill="x", expand=True)
+        _bind_frame_wraplength(h2, attach_lbl, [btn_att, self.btn_open_attach, btn_web], extra_pad=24, min_wrap=80)
 
-        # Visual Package Diagram + Bench Summary Split
+        # Visual Package Diagram + Bench Summary Split (resizable horizontal sash)
         mid = ttk.PanedWindow(right, orient="vertical")
         mid.pack(fill="both", expand=True)
 
-        top_box = ttk.Frame(mid)
+        top_box = ttk.PanedWindow(mid, orient="horizontal")
         mid.add(top_box, weight=2)
-        top_box.columnconfigure(0, weight=1)
-        top_box.columnconfigure(1, weight=1)
-        top_box.rowconfigure(0, weight=1)
 
         diag_frame = ttk.LabelFrame(top_box, text="Visual Package / Block Diagram (Click Pin)", padding=6)
-        diag_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        top_box.add(diag_frame, weight=3)
         self.canvas = tk.Canvas(
             diag_frame,
+            width=1,
             height=220,
             bg="#f8fafc",
             highlightthickness=1,
@@ -586,9 +1009,9 @@ class IcReferencePanel:
         self.canvas.bind("<Button-1>", self._on_canvas_click)
 
         notes_frame = ttk.LabelFrame(top_box, text="Power Rails, Common Faults & Replacements", padding=6)
-        notes_frame.grid(row=0, column=1, sticky="nsew")
+        top_box.add(notes_frame, weight=2)
         self.summary_box = scrolledtext.ScrolledText(
-            notes_frame, height=11, font=("Consolas", 9), state="disabled", wrap="word", bg="#f8f9fa"
+            notes_frame, width=1, height=11, font=("Consolas", 9), state="disabled", wrap="word", bg="#f8f9fa"
         )
         self.summary_box.pack(fill="both", expand=True)
 
