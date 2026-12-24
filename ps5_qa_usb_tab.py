@@ -13,6 +13,8 @@ from ps5_qa_usb import (
     QaImageInfo,
     UsbVolumeInfo,
     deploy_usb_root_zip,
+    eject_usb_physical_disk,
+    eject_usb_volume,
     flash_qa_image_to_disk,
     format_usb_drive_exfat,
     inspect_qa_image,
@@ -151,9 +153,11 @@ class Ps5QaUsbTab:
                 self.btn_flash,
                 self.btn_inspect,
                 self.btn_refresh_disks,
+                self.btn_eject_disk,
                 self.btn_deploy_usb,
                 self.btn_format_exfat,
                 self.btn_refresh_vols,
+                self.btn_eject_vol,
             ):
                 if w.winfo_exists():
                     w.config(state=state)
@@ -230,7 +234,9 @@ class Ps5QaUsbTab:
         self.disk_cb = ttk.Combobox(r2, textvariable=self.target_disk_var, state="readonly")
         self.disk_cb.pack(side="left", fill="x", expand=True, padx=(4, 6))
         self.btn_refresh_disks = ttk.Button(r2, text="Refresh Drives", command=self.refresh_disks)
-        self.btn_refresh_disks.pack(side="left")
+        self.btn_refresh_disks.pack(side="left", padx=(0, 4))
+        self.btn_eject_disk = ttk.Button(r2, text="Eject Drive", command=self._eject_selected_disk)
+        self.btn_eject_disk.pack(side="left")
 
         r3 = ttk.Frame(s1)
         r3.pack(fill="x")
@@ -289,7 +295,9 @@ class Ps5QaUsbTab:
         self.vol_cb = ttk.Combobox(u2, textvariable=self.target_vol_var, state="readonly")
         self.vol_cb.pack(side="left", fill="x", expand=True, padx=(4, 6))
         self.btn_refresh_vols = ttk.Button(u2, text="Refresh", command=self.refresh_volumes)
-        self.btn_refresh_vols.pack(side="left", padx=(0, 6))
+        self.btn_refresh_vols.pack(side="left", padx=(0, 4))
+        self.btn_eject_vol = ttk.Button(u2, text="Eject", command=self._eject_selected_volume)
+        self.btn_eject_vol.pack(side="left", padx=(0, 6))
         self.btn_format_exfat = ttk.Button(u2, text="Format exFAT...", command=self._format_selected_volume)
         self.btn_format_exfat.pack(side="left", padx=(0, 6))
         self.btn_deploy_usb = tk.Button(
@@ -533,8 +541,9 @@ class Ps5QaUsbTab:
                     ver_txt = f"Verified {res.ranges_verified}/{res.ranges_written} ranges" if res.verified else "Unverified"
                     done_msg = f"Done in {res.elapsed_seconds:.1f}s — {ver_txt}! Click Cancel if Windows asks to format."
                     self._safe_ui(lambda: (self.progress_var.set(100.0), self.status_var.set(done_msg)))
-                    self._safe_ui(
-                        lambda: messagebox.showinfo(
+
+                    def _offer_eject_step1():
+                        want_eject = messagebox.askyesno(
                             "PS5 QA Drive Ready (Step 1 Complete)",
                             f"Successfully flashed {info.source_path.name} to Disk {disk.number} ({disk.friendly_name})!\n\n"
                             f"• Mapped Data Written : {res.bytes_written / (1024*1024):.1f} MiB ({res.ranges_written} ranges)\n"
@@ -542,9 +551,13 @@ class Ps5QaUsbTab:
                             f"• Elapsed Time        : {res.elapsed_seconds:.1f} sec\n\n"
                             "IMPORTANT: If Windows prompts to format this drive, click CANCEL — "
                             "PS5 Extended Storage is encrypted raw!\n\n"
-                            "Next: Complete Step 2 to copy usb_root.zip to your second exFAT USB stick.",
+                            f"Would you like to safely eject Disk {disk.number} ({disk.friendly_name}) now?",
                         )
-                    )
+                        if want_eject:
+                            self._run_eject_physical_disk(disk.number, disk.friendly_name)
+
+                    self._set_busy(False)
+                    self._safe_ui(_offer_eject_step1)
             except Exception as exc:
                 self._log(f"[ERROR] Flash failed: {exc}")
                 self._safe_ui(lambda e=str(exc): (self.status_var.set(f"Error: {e}"), messagebox.showerror("Flash Failed", e)))
@@ -623,20 +636,112 @@ class Ps5QaUsbTab:
             try:
                 res = deploy_usb_root_zip(Path(raw_zip), Path(vol.root_path), log_cb=self._log)
                 warn_txt = ("\n\nWARNING:\n" + "\n".join(res.warnings)) if res.warnings else ""
-                self._safe_ui(
-                    lambda: messagebox.showinfo(
+
+                def _offer_eject_step2():
+                    want_eject = messagebox.askyesno(
                         "Companion USB Stick Ready (Step 2 Complete)",
                         f"Extracted {Path(raw_zip).name} to {res.target_root} (FS: {res.filesystem}):\n\n"
                         f"• Folders Created : {res.dirs_created}\n"
                         f"• Files Copied    : {res.files_copied} ({res.bytes_copied:,} bytes)\n"
                         f"• Verified        : All files & folders confirmed on drive{warn_txt}\n\n"
-                        "Safely eject both USB drives and plug them into your PS5!",
+                        f"Would you like to safely eject {vol.drive_letter}:\\ now?",
                     )
-                )
+                    if want_eject:
+                        self._run_eject_volume(vol.drive_letter)
+
+                self._set_busy(False)
+                self._safe_ui(_offer_eject_step2)
             except Exception as exc:
                 self._log(f"[ERROR] usb_root.zip copy failed: {exc}")
                 self._safe_ui(lambda e=str(exc): messagebox.showerror("USB Root Copy Failed", e))
             finally:
                 self._set_busy(False)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    # =========================================================================
+    # SAFE USB EJECT HELPERS (STEP 1 RAW DISK & STEP 2 MOUNTED VOLUME)
+    # =========================================================================
+    def _eject_selected_disk(self) -> None:
+        if self._busy:
+            return
+        disk = self._disk_by_label.get(self.target_disk_var.get())
+        if disk is None:
+            messagebox.showwarning("No Drive Selected", "Select a USB target drive first.")
+            return
+        self._run_eject_physical_disk(disk.number, disk.friendly_name)
+
+    def _run_eject_physical_disk(self, disk_number: int, friendly_name: str = "") -> None:
+        if self._busy:
+            return
+        self._set_busy(True)
+        self.status_var.set(f"Safely ejecting Disk {disk_number}...")
+
+        def _worker():
+            try:
+                ok, msg = eject_usb_physical_disk(disk_number, log_cb=self._log)
+                if ok:
+                    self._safe_ui(
+                        lambda: (
+                            self.status_var.set(msg),
+                            messagebox.showinfo("Safe to Remove Drive", msg),
+                        )
+                    )
+                else:
+                    self._safe_ui(
+                        lambda: (
+                            self.status_var.set(f"Eject notice: {msg}"),
+                            messagebox.showwarning("Safe Eject Notice", msg),
+                        )
+                    )
+            except Exception as exc:
+                self._log(f"[ERROR] Eject failed: {exc}")
+                self._safe_ui(lambda e=str(exc): messagebox.showerror("Eject Failed", e))
+            finally:
+                self._set_busy(False)
+                self.refresh_disks()
+                self.refresh_volumes()
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _eject_selected_volume(self) -> None:
+        if self._busy:
+            return
+        vol = self._vol_by_label.get(self.target_vol_var.get())
+        if vol is None:
+            messagebox.showwarning("No USB Drive Selected", "Select a USB drive letter first.")
+            return
+        self._run_eject_volume(vol.drive_letter)
+
+    def _run_eject_volume(self, drive_letter: str) -> None:
+        if self._busy:
+            return
+        self._set_busy(True)
+        self.status_var.set(f"Safely ejecting {drive_letter}:\\...")
+
+        def _worker():
+            try:
+                ok, msg = eject_usb_volume(drive_letter, log_cb=self._log)
+                if ok:
+                    self._safe_ui(
+                        lambda: (
+                            self.status_var.set(msg),
+                            messagebox.showinfo("Safe to Remove USB Stick", msg),
+                        )
+                    )
+                else:
+                    self._safe_ui(
+                        lambda: (
+                            self.status_var.set(f"Eject notice: {msg}"),
+                            messagebox.showwarning("Safe Eject Notice", msg),
+                        )
+                    )
+            except Exception as exc:
+                self._log(f"[ERROR] Eject failed: {exc}")
+                self._safe_ui(lambda e=str(exc): messagebox.showerror("Eject Failed", e))
+            finally:
+                self._set_busy(False)
+                self.refresh_volumes()
+                self.refresh_disks()
 
         threading.Thread(target=_worker, daemon=True).start()

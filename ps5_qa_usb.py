@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import ctypes
+from ctypes import wintypes
 import hashlib
 import os
+import struct
 import subprocess
 import threading
 import time
@@ -21,6 +23,7 @@ from xbox_one_hdd import (
     _get_kernel32,
     get_volume_filesystem,
     is_admin,
+    list_physical_disks,
 )
 from xbox_series_ssd import (
     _bring_disk_online_safe,
@@ -799,6 +802,329 @@ def deploy_usb_root_zip(
         bytes_copied=bytes_copied,
         entries=copied_entries,
         warnings=warnings,
+    )
+
+
+# =============================================================================
+# NATIVE WIN32 SAFE USB EJECT (WORKS FOR BOTH RAW LETTERLESS DISKS & VOLUMES)
+# =============================================================================
+class _GUID(ctypes.Structure):
+    _fields_ = [
+        ("Data1", wintypes.DWORD),
+        ("Data2", wintypes.WORD),
+        ("Data3", wintypes.WORD),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+
+class _SP_DEVICE_INTERFACE_DATA(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("InterfaceClassGuid", _GUID),
+        ("Flags", wintypes.DWORD),
+        ("Reserved", ctypes.c_void_p),
+    ]
+
+
+class _SP_DEVINFO_DATA(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("ClassGuid", _GUID),
+        ("DevInst", wintypes.DWORD),
+        ("Reserved", ctypes.c_void_p),
+    ]
+
+
+class _STORAGE_DEVICE_NUMBER(ctypes.Structure):
+    _fields_ = [
+        ("DeviceType", wintypes.DWORD),
+        ("DeviceNumber", wintypes.DWORD),
+        ("PartitionNumber", wintypes.DWORD),
+    ]
+
+
+_GUID_DEVINTERFACE_DISK = _GUID(
+    0x53F56307,
+    0xB6BF,
+    0x11D0,
+    (ctypes.c_ubyte * 8)(0x94, 0xF2, 0x00, 0xA0, 0xC9, 0x1E, 0xFB, 0x8B),
+)
+_DIGCF_PRESENT = 0x02
+_DIGCF_DEVICEINTERFACE = 0x10
+_IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x002D1080
+_IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = 0x00560000
+_FSCTL_LOCK_VOLUME = 0x00090018
+_FSCTL_DISMOUNT_VOLUME = 0x00090020
+_IOCTL_STORAGE_MEDIA_REMOVAL = 0x002D4804
+_IOCTL_STORAGE_EJECT_MEDIA = 0x002D4808
+
+
+def _find_disk_devinst(disk_number: int) -> tuple[int | None, str]:
+    """Locate the Win32 PnP DevInst handle and Device Instance ID for PhysicalDrive<disk_number>."""
+    setupapi = ctypes.WinDLL("setupapi", use_last_error=True)
+    cfgmgr32 = ctypes.WinDLL("cfgmgr32", use_last_error=True)
+    k32 = _get_kernel32()
+
+    setupapi.SetupDiGetClassDevsW.argtypes = [ctypes.POINTER(_GUID), ctypes.c_wchar_p, wintypes.HWND, wintypes.DWORD]
+    setupapi.SetupDiGetClassDevsW.restype = ctypes.c_void_p
+    setupapi.SetupDiEnumDeviceInterfaces.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(_GUID),
+        wintypes.DWORD,
+        ctypes.POINTER(_SP_DEVICE_INTERFACE_DATA),
+    ]
+    setupapi.SetupDiEnumDeviceInterfaces.restype = wintypes.BOOL
+    setupapi.SetupDiGetDeviceInterfaceDetailW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_SP_DEVICE_INTERFACE_DATA),
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.POINTER(_SP_DEVINFO_DATA),
+    ]
+    setupapi.SetupDiGetDeviceInterfaceDetailW.restype = wintypes.BOOL
+    setupapi.SetupDiDestroyDeviceInfoList.argtypes = [ctypes.c_void_p]
+    setupapi.SetupDiDestroyDeviceInfoList.restype = wintypes.BOOL
+    cfgmgr32.CM_Get_Device_IDW.argtypes = [wintypes.DWORD, ctypes.c_wchar_p, wintypes.ULONG, wintypes.ULONG]
+    cfgmgr32.CM_Get_Device_IDW.restype = wintypes.DWORD
+
+    invalid = ctypes.c_void_p(-1).value
+    hdev = setupapi.SetupDiGetClassDevsW(
+        ctypes.byref(_GUID_DEVINTERFACE_DISK), None, None, _DIGCF_PRESENT | _DIGCF_DEVICEINTERFACE
+    )
+    if not hdev or hdev == invalid:
+        return None, ""
+
+    try:
+        cb_detail = 8 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6
+        idx = 0
+        while True:
+            ifdata = _SP_DEVICE_INTERFACE_DATA()
+            ifdata.cbSize = ctypes.sizeof(_SP_DEVICE_INTERFACE_DATA)
+            if not setupapi.SetupDiEnumDeviceInterfaces(
+                hdev, None, ctypes.byref(_GUID_DEVINTERFACE_DISK), idx, ctypes.byref(ifdata)
+            ):
+                break
+            idx += 1
+            req_sz = wintypes.DWORD(0)
+            setupapi.SetupDiGetDeviceInterfaceDetailW(hdev, ctypes.byref(ifdata), None, 0, ctypes.byref(req_sz), None)
+            if req_sz.value == 0:
+                continue
+            buf = ctypes.create_string_buffer(req_sz.value)
+            ctypes.memmove(buf, ctypes.byref(wintypes.DWORD(cb_detail)), 4)
+            devinfo = _SP_DEVINFO_DATA()
+            devinfo.cbSize = ctypes.sizeof(_SP_DEVINFO_DATA)
+            if not setupapi.SetupDiGetDeviceInterfaceDetailW(
+                hdev, ctypes.byref(ifdata), buf, req_sz.value, None, ctypes.byref(devinfo)
+            ):
+                continue
+            dev_path = ctypes.wstring_at(ctypes.addressof(buf) + 4)
+            fh = k32.CreateFileW(dev_path, 0, 3, None, 3, 0, None)
+            if fh in (None, 0, invalid):
+                continue
+            try:
+                sdn = _STORAGE_DEVICE_NUMBER()
+                ret = wintypes.DWORD(0)
+                if k32.DeviceIoControl(
+                    fh,
+                    _IOCTL_STORAGE_GET_DEVICE_NUMBER,
+                    None,
+                    0,
+                    ctypes.byref(sdn),
+                    ctypes.sizeof(sdn),
+                    ctypes.byref(ret),
+                    None,
+                ):
+                    if int(sdn.DeviceNumber) == disk_number:
+                        id_buf = ctypes.create_unicode_buffer(260)
+                        cfgmgr32.CM_Get_Device_IDW(devinfo.DevInst, id_buf, 260, 0)
+                        return int(devinfo.DevInst), id_buf.value
+            finally:
+                k32.CloseHandle(fh)
+    finally:
+        setupapi.SetupDiDestroyDeviceInfoList(hdev)
+    return None, ""
+
+
+def _resolve_drive_letter_to_disk_number(drive_letter: str) -> int | None:
+    """Resolve a Windows drive letter (e.g. 'E') to its PhysicalDrive number via Win32 IOCTL."""
+    letter = drive_letter.strip().upper().rstrip(":\\")
+    if len(letter) != 1 or not letter.isalpha():
+        return None
+    k32 = _get_kernel32()
+    invalid = ctypes.c_void_p(-1).value
+    vh = k32.CreateFileW(rf"\\.\{letter}:", 0, 3, None, 3, 0, None)
+    if vh in (None, 0, invalid):
+        return None
+    try:
+        out_buf = ctypes.create_string_buffer(256)
+        ret = wintypes.DWORD(0)
+        if k32.DeviceIoControl(
+            vh, _IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, None, 0, out_buf, 256, ctypes.byref(ret), None
+        ) and ret.value >= 16:
+            count = struct.unpack_from("<I", out_buf.raw, 0)[0]
+            if count >= 1:
+                return int(struct.unpack_from("<I", out_buf.raw, 8)[0])
+    finally:
+        k32.CloseHandle(vh)
+    return None
+
+
+def eject_usb_physical_disk(
+    disk_number: int,
+    log_cb: Callable[[str], None] | None = None,
+) -> tuple[bool, str]:
+    """Safely eject a USB physical disk (including raw letterless PS5 QA drives) via Windows CM_Request_Device_EjectW."""
+    # Permanent OS / System disk protection
+    for d in list_physical_disks():
+        if d.number == disk_number:
+            if d.is_protected_os_disk:
+                raise PermissionError(
+                    f"SAFETY BLOCK: Refusing to eject protected Windows System/Boot Disk {disk_number} ({d.friendly_name})!"
+                )
+            if d.bus_type.upper() not in ("USB", "SD", "MMC", "UNKNOWN"):
+                return (
+                    False,
+                    f"Disk {disk_number} ({d.friendly_name}) is connected over {d.bus_type}, not removable USB — "
+                    "not ejectable via USB Safe Remove.",
+                )
+            break
+
+    devinst, dev_id = _find_disk_devinst(disk_number)
+    if devinst is None:
+        return False, f"Disk {disk_number} was not found (it may already be ejected or disconnected)."
+
+    cfgmgr32 = ctypes.WinDLL("cfgmgr32", use_last_error=True)
+    cfgmgr32.CM_Get_Parent.argtypes = [ctypes.POINTER(wintypes.DWORD), wintypes.DWORD, wintypes.ULONG]
+    cfgmgr32.CM_Get_Parent.restype = wintypes.DWORD
+    cfgmgr32.CM_Get_Device_IDW.argtypes = [wintypes.DWORD, ctypes.c_wchar_p, wintypes.ULONG, wintypes.ULONG]
+    cfgmgr32.CM_Get_Device_IDW.restype = wintypes.DWORD
+    cfgmgr32.CM_Request_Device_EjectW.argtypes = [
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.c_wchar_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+    ]
+    cfgmgr32.CM_Request_Device_EjectW.restype = wintypes.DWORD
+
+    # Walk up from Disk node (USBSTOR\DISK or SCSI\DISK for UASP) to the removable USB device node (USB\VID_...)
+    target_inst = devinst
+    target_id = dev_id
+    cur_inst = devinst
+    for _ in range(3):
+        parent = wintypes.DWORD(0)
+        if cfgmgr32.CM_Get_Parent(ctypes.byref(parent), cur_inst, 0) != 0:
+            break
+        pbuf = ctypes.create_unicode_buffer(260)
+        if cfgmgr32.CM_Get_Device_IDW(parent.value, pbuf, 260, 0) != 0:
+            break
+        pid = pbuf.value.upper()
+        # Never walk up to PCI controllers, ACPI, or USB Root Hubs!
+        if pid.startswith(("PCI\\", "ACPI\\", "HTREE\\", "USB\\ROOT_HUB")):
+            break
+        target_inst = int(parent.value)
+        target_id = pbuf.value
+        cur_inst = target_inst
+        if pid.startswith("USB\\VID_"):
+            break
+
+    if not target_id.upper().startswith(("USB\\", "USBSTOR\\")):
+        return (
+            False,
+            f"Disk {disk_number} does not appear to be on an ejectable USB parent node ({target_id or dev_id}).",
+        )
+
+    if log_cb:
+        log_cb(f"[EJECT] Requesting Windows Safe Eject on Disk {disk_number} ({target_id})...")
+
+    veto_type = wintypes.DWORD(0)
+    veto_name = ctypes.create_unicode_buffer(260)
+    last_err = ""
+    for attempt in range(3):
+        cr = cfgmgr32.CM_Request_Device_EjectW(target_inst, ctypes.byref(veto_type), veto_name, 260, 0)
+        if cr == 0 and veto_type.value == 0:
+            msg = f"Disk {disk_number} safely ejected — you can unplug the USB drive now."
+            if log_cb:
+                log_cb(f"[EJECT] {msg}")
+            return True, msg
+        vtxt = veto_name.value.strip()
+        last_err = f"Windows vetoed eject (code={cr}, veto={veto_type.value}" + (f": {vtxt}" if vtxt else "") + ")"
+        time.sleep(0.6)
+
+    if log_cb:
+        log_cb(f"[EJECT] Could not eject Disk {disk_number}: {last_err}")
+    return (
+        False,
+        f"Could not safely eject Disk {disk_number} ({last_err}). "
+        "Close any File Explorer windows or programs using the drive and try again, or use the Windows taskbar tray.",
+    )
+
+
+def eject_usb_volume(
+    drive_letter: str,
+    log_cb: Callable[[str], None] | None = None,
+) -> tuple[bool, str]:
+    """Flush, lock, dismount, and safely eject a non-OS USB drive letter (e.g. 'E') via native Win32 APIs."""
+    letter = drive_letter.strip().upper().rstrip(":\\")
+    sys_drive = (os.environ.get("SystemDrive") or "C:").strip().upper()[:1]
+    if len(letter) != 1 or not letter.isalpha() or letter in ("C", sys_drive):
+        raise PermissionError(f"SAFETY BLOCK: Refusing to eject protected Windows system drive '{drive_letter}'!")
+
+    disk_num = _resolve_drive_letter_to_disk_number(letter)
+    if disk_num is not None:
+        for d in list_physical_disks():
+            if d.number == disk_num and d.is_protected_os_disk:
+                raise PermissionError(
+                    f"SAFETY BLOCK: Drive {letter}:\\ resides on protected Windows System Disk {disk_num}!"
+                )
+
+    if log_cb:
+        log_cb(f"[EJECT] Flushing & dismounting volume {letter}:\\...")
+
+    # Flush, lock, dismount & send media eject on \\.\<X>:
+    k32 = _get_kernel32()
+    k32.FlushFileBuffers.argtypes = [ctypes.c_void_p]
+    k32.FlushFileBuffers.restype = wintypes.BOOL
+    invalid = ctypes.c_void_p(-1).value
+    generic_rw = 0x80000000 | 0x40000000
+    vh = k32.CreateFileW(rf"\\.\{letter}:", generic_rw, 3, None, 3, 0, None)
+    vol_ejected = False
+    if vh not in (None, 0, invalid):
+        try:
+            k32.FlushFileBuffers(vh)
+            ret = wintypes.DWORD(0)
+            k32.DeviceIoControl(vh, _FSCTL_LOCK_VOLUME, None, 0, None, 0, ctypes.byref(ret), None)
+            k32.DeviceIoControl(vh, _FSCTL_DISMOUNT_VOLUME, None, 0, None, 0, ctypes.byref(ret), None)
+            # Clear prevent-media-removal flag (1 byte = 0) before ejecting media
+            prevent_buf = ctypes.c_byte(0)
+            k32.DeviceIoControl(vh, _IOCTL_STORAGE_MEDIA_REMOVAL, ctypes.byref(prevent_buf), 1, None, 0, ctypes.byref(ret), None)
+            if k32.DeviceIoControl(vh, _IOCTL_STORAGE_EJECT_MEDIA, None, 0, None, 0, ctypes.byref(ret), None):
+                vol_ejected = True
+        finally:
+            k32.CloseHandle(vh)
+
+    # Also invoke Windows PnP Safe Eject on the parent USB device so external USB SSDs/enclosures spin down cleanly!
+    if disk_num is not None:
+        ok, msg = eject_usb_physical_disk(disk_num, log_cb=log_cb)
+        if ok:
+            return True, f"{letter}:\\ (Disk {disk_num}) safely ejected — you can unplug the USB drive now."
+        if vol_ejected:
+            done_msg = f"{letter}:\\ flushed, dismounted, and ejected — you can unplug the USB drive now."
+            if log_cb:
+                log_cb(f"[EJECT] {done_msg}")
+            return True, done_msg
+        return False, msg
+
+    if vol_ejected:
+        done_msg = f"{letter}:\\ flushed, dismounted, and ejected — you can unplug the USB drive now."
+        if log_cb:
+            log_cb(f"[EJECT] {done_msg}")
+        return True, done_msg
+    return (
+        False,
+        f"Could not safely eject {letter}:\\. Close any open Explorer windows using {letter}:\\ and try again.",
     )
 
 
