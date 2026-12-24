@@ -1,14 +1,16 @@
-# Console Repair Toolkit (PlayStation 5, Xbox & Nintendo Switch) — v1.0.1
+# Console Repair Toolkit (PlayStation 5, Xbox & Nintendo Switch) — v1.0.2
 
 > **Active Development Notice:** This toolkit is **actively being developed** — bugs and missing/incomplete features are expected.
-> **Board Photos Note:** Currently, **only the PS5 `EDM-010` Front & Back board photos (CC0 Public Domain) are bundled** out of the box. High-resolution board photos for all remaining PS5 revisions (`EDM-020`, `EDM-030`, `EDM-040`, `EDM-052`, `VSM-010`) will be added in future releases (and you can attach your own local board photos for any revision today via `Attach Board Photo...`).
+> **Board Photos Note:** Bundled open-license (CC0 / Public Domain) board photos currently include **PS5 `EDM-010` (Front & Back)**, **Xbox One X (Front & Back)**, and **Xbox One Original (Front)**. High-resolution photos for **Xbox Series S**, **Xbox Series X**, **Xbox One S**, and remaining PS5 revisions (`EDM-020`, `EDM-030`, `EDM-040`, `EDM-052`, `VSM-010`) are not yet available under CC0 on Wikimedia Commons and will be added in future releases (or attach your own local bench photos today via `Attach Board Photo...`).
 > **AI Notice:** This release and its source code were produced with the assistance of **Google Gemini**. Always double-read and verify backups before writing to any console flash chip or drive.
 
 ## Included Binary
-- **`Console_Repair_Toolkit.exe`** (Windows 64-bit standalone executable — includes Python runtime, Tkinter UI, `Pillow`, `pyserial`, CC0 `EDM-010` board photos, and 64-bit `CH341DLLA64.DLL`)
-- **SHA-256:** `6826A4C96E58012D7B5CC349B4FDBF895F8AB3CC815050F60C950193F0192F59`
+- **`Console_Repair_Toolkit.exe`** (Windows 64-bit standalone executable — includes Python runtime, Tkinter UI, `Pillow`, `pyserial`, bundled CC0/PD board photos, and 64-bit `CH341DLLA64.DLL`)
+- **SHA-256:** `AB17F40FF0E82C5ED875F03B7064C50F88AD5950E25457196C9C456D66D0587E`
 
-## What's New in v1.0.1
+## What's New in v1.0.2
+- **PS5 Sub-Tab 7 — QA USB Drive Creator:** Built-in replacement for balenaEtcher for preparing the two-drive PS5 QA kit: streams `.zip`/`.img` directly using `.meta/image.bmap` (writing only mapped blocks + full per-range SHA-256 read-back verification with OS/C: hard-block and `DISK <N>` confirmation), plus companion **exFAT** formatting and verified `usb_root.zip` extraction to the second USB stick's root with built-in step-by-step PS5 bench instructions.
+- **Xbox Sub-Tab 6 — Power Rails & Interactive Board Map (Starting with Xbox Series S):** Added full Standby / Power-On voltage rails, unpowered diode/short triage checks, liquid-damage troubleshooting checklists, and 12V DCPS bench current signatures for **Xbox Series S** (default), **Xbox Series X**, **Xbox One X** (with bundled CC0 Wikimedia Commons Front & Back photos), **Xbox One S**, and **Xbox One Original** (with bundled Public Domain Front photo), complete with 1000% viewport zoom/pan, adjustable pin size, Always-on-Top Pop-Out Map, local bench photo attachment, and one-click `Send to DMM Tab ->`.
 - **PS5 Sub-Tab 6 — Power Rails & Interactive Board Map:** Per-revision (`EDM-010`, `EDM-020`, `EDM-030`, `EDM-040`, `EDM-052`, `VSM-010`) Standby & Power-On voltage rails, SMD fuses (`F7001`, `F7002`, `F7003`, `F5401`, `F5402`, `F3501`, `F7501`, `F7520`), 12V DCPS bench signatures, bundled CC0 `EDM-010` Front & Back photos with verified component-pad markers, smooth viewport zoom (up to `1000%`), drag-pan, adjustable pin size (`2–14 px`), `Reset Defaults`, Always-on-Top Pop-Out Map, and local photo attachment (`%LOCALAPPDATA%`).
 - **Live-Updating Board Photo Map in `Bench Diagnostics (DMM)`:** Clicking `Send to DMM Tab ->` from PS5 Board Map automatically opens the board photo side-by-side (or popped out Always-on-Top) with two-way pin selection, **live Green/Yellow/Red PASS/FAIL + measured value labels**, and **Export Board PNG** for customer tickets (and cleanly hides the 19-pin HDMI strip whenever non-HDMI charts are sent from another tab).
 - **Universal `SCPI Meter` Support & Console-Grouped Test Chart Dropdown:** Generalized DMM meter interface to **`SCPI Meter`** with selectable Baud rate (`9600–115200`), raw **LAN TCP (`IP:5025`)** support, automatic `MEAS1?`/`MEAS?`/`READ?`/`FETC?` query probing, and Test Charts cleanly organized under `── PlayStation 5 ──`, `── Xbox ──`, `── Nintendo Switch ──`, and `── Custom / Shared Charts ──` headers.
@@ -16,19 +18,21 @@
 
 ## Highlights
 - **Shared Active Customer / Job Bar:** Automatically names all saved PS5, Xbox, Switch, and DMM dumps, patched BINs, logs, and reports as `CustomerName_AssetID_<Suffix>.<ext>` inside an optional auto-created `<BaseFolder>\<CustomerName_AssetID>\` subfolder.
-- **Main Tab 1 — PlayStation 5 (6 Sub-Tabs):**
+- **Main Tab 1 — PlayStation 5 (7 Sub-Tabs):**
   1. **NOR Info & Offline UART Error Log:** Full hardware metadata, Primary (`0x1C5100`) & Mirror (`0x1CE100`) banks, unsynced CMOS RTC detection, 483+ offline error codes, right-click Copy & Google Search, and TXT/CSV export.
   2. **Live UART Reader:** 115200 8N1 USB-TTL client with Sony `:XX` checksum, live error log & console info queries, raw console, and visual board-specific UART pinout diagrams (`EDM-010/020`, `EDM-03x`, `EDM-04x`, `VSM-010 Pro / EDM-052`).
   3. **NOR Programmer (CH341A):** Native 64-bit SPI read/write/verify with **Double-Read Save Both (`_Read1` / `_Read2`) & Compare** and one-click mismatch inspection in Sub-Tab 5.
   4. **Realtek / HDMI IC & NOR Patcher:** Realtek `RTD2175P` (`0x01`) → Panasonic/Nuvoton `MN864739` (`0xFF`) patch (Full Patch or Minimal Patch) with automatic `0x1C41FE` checksum recalculation, Fix Checksum Only, Edition/Serial editors, and Donor Identity Transplant.
   5. **NOR Diff & Verify:** Byte-by-byte 2 MB comparison with PS5 NOR region mapping and TXT report export.
   6. **Power Rails & Board Map:** Per-revision (`EDM-010`, `EDM-020`, `EDM-030`, `EDM-040`, `EDM-052`, `VSM-010`) Standby & Power-On voltage rails, SMD fuses, 12V DCPS bench signatures, interactive local board-photo viewer (zoom/pan + click-to-place pin markers saved locally in `%LOCALAPPDATA%`), Always-on-Top Pop-Out Map, and one-click `Send to DMM Tab ->` handoff.
-- **Main Tab 2 — Xbox (5 Sub-Tabs):**
+  7. **QA USB Drive Creator:** Native bmap-aware raw USB flasher for `QA_256GB.zip` (256 GB+ USB 3.0 drive with zero 256 GB temp extraction, per-range SHA-256 verification, and OS/C: drive hard-block) + companion second USB stick **exFAT** formatter and `usb_root.zip` root extractor with built-in PS5 QA instructions.
+- **Main Tab 2 — Xbox (6 Sub-Tabs):**
   1. **Live POST / SMC Monitor (Pico 2):** Connects to Raspberry Pi Pico 2 (`RP2350`) / Pico (`RP2040`) running `PicoDurangoPOST` at `115200` baud, decodes live POST/SMC/SP/CPU/OS codes with elapsed `+ms` timing, power-cycle dividers, Last/Hang Code banner, right-click Copy/Google/`errors.xboxresearch.com`, REPL controls, and TXT/CSV export.
   2. **Offline Error & E-Code Lookup:** Searchable offline Xbox POST/SMC/SP & Retail E-code (`E100`–`E308`) catalog with bench repair checks + custom 4-hex prefix decoder.
   3. **Pico 2 Flasher & Wiring:** One-click `BOOTSEL` `.uf2` flasher (with `RP2350` vs `RP2040` check) and verified 4-tab color-coded wiring diagrams for Pico/Pico 2 (`GP0`/`GP1`/`GND`), Xbox Series S (`J404 DEBUG SMBUS` 2×2 SMD), Xbox Series X (`J8 I2C` 2×2 SMD), and Xbox One OG/S/X (`J403` 26-pin).
   4. **Xbox One HDD Prep:** Native Windows replacement HDD/SSD preparation (Standard 500 GB / 1 TB / 2 TB + Non-Standard Autosize, 5 pure GPT NTFS partitions with zero MSR, Primary & Backup GPT Disk/Partition GUID patching & CRC32 verification, OS/C: drive hard-block, optional UAC elevation), OSU1 (`$SystemUpdate`) staging to NTFS USB or `System Update` partition (`A/` & `B/`), and bad-sector resilient Old-to-New `System Update` / `User Content` data copy.
   5. **Series X|S SSD Cloner:** Raw 1 GiB / 2 GiB / 100 MiB `SFBX` boot-partition inspection, `.img` backup, direct NVMe SSD-to-SSD clone, and restore with bad-sector single-sector fallback recovery, SHA-256 read-back verification, OEM compatibility check (`WD CH SN530`), and OS/C: drive hard-block.
+  6. **Power Rails & Board Map:** Per-console Standby/Power-On rails, unpowered diode/short triage checks, liquid-damage checklists, and 12V DCPS current signatures for **Xbox Series S**, **Xbox Series X**, **Xbox One X** (bundled CC0 Front & Back photos), **Xbox One S**, and **Xbox One Original** (bundled Public Domain Front photo), with interactive local photo zoom/pan, custom pin markers (`%LOCALAPPDATA%`), Pop-Out Map, and `Send to DMM Tab ->` handoff.
 - **Main Tab 3 — Nintendo Switch (3 Sub-Tabs):**
   1. **Fault & Current-Draw Wizard:** V1/V2 (`HAC-001`), Lite (`HDH-001`), and OLED (`HEG-001`) symptom & USB-C ammeter triage with one-click jumps to Switch DMM diode charts, floating IC pinouts, and `.txt` checklist export.
   2. **Tegra APX / RCM USB Detector:** Zero-extra-hardware live Windows USB PnP detection for `VID_0955&PID_7321` (NVIDIA Tegra APX/RCM) and `VID_057E&PID_2000` (Normal Switch OS).

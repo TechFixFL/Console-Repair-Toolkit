@@ -57,6 +57,7 @@ from ps5_uart_client import (
 from bench_dmm_tab import BenchDiagnosticsPanel
 from ic_reference_tab import IcReferencePanel
 from ps5_board_map_tab import Ps5BoardMapTab
+from ps5_qa_usb_tab import Ps5QaUsbTab
 from ps5_uart_pinouts import open_uart_pinout_window
 from switch_ui_panel import SwitchSuitePanel
 from xbox_ui_panel import XboxSuitePanel
@@ -184,6 +185,7 @@ class PS5RepairToolkitApp:
             str(self.tab_patcher): "tab4",
             str(self.tab_diff): "tab5",
             str(self.tab_board_map): "ps5_rails",
+            str(self.tab_qa_usb): "ps5_qa_usb",
         }
         selected = self.notebook.select()
         return open_help_window(self.root, initial_section=tab_map.get(selected, "overview"))
@@ -402,6 +404,7 @@ class PS5RepairToolkitApp:
         self.tab_patcher = ttk.Frame(self.notebook)
         self.tab_diff = ttk.Frame(self.notebook)
         self.tab_board_map = ttk.Frame(self.notebook)
+        self.tab_qa_usb = ttk.Frame(self.notebook)
 
         self.notebook.add(self.tab_errlog, text="  1. NOR Info & UART Log  ")
         self.notebook.add(self.tab_uart, text="  2. Live UART Reader  ")
@@ -409,6 +412,7 @@ class PS5RepairToolkitApp:
         self.notebook.add(self.tab_patcher, text="  4. Realtek / HDMI Patcher  ")
         self.notebook.add(self.tab_diff, text="  5. NOR Diff & Verify  ")
         self.notebook.add(self.tab_board_map, text="  6. Power Rails & Board Map  ")
+        self.notebook.add(self.tab_qa_usb, text="  7. QA USB Drive Creator  ")
 
         self._build_errlog_tab()
         self._build_uart_tab()
@@ -421,6 +425,11 @@ class PS5RepairToolkitApp:
             make_help_button=self._make_help_button,
             on_send_to_dmm=self._send_ic_chart_to_dmm,
         )
+        self.ps5_qa_usb_panel = Ps5QaUsbTab(
+            parent=self.tab_qa_usb,
+            root=self.root,
+            make_help_button=self._make_help_button,
+        )
 
         # Xbox sub-tabs
         self.xbox_panel = XboxSuitePanel(
@@ -429,6 +438,7 @@ class PS5RepairToolkitApp:
             ask_save_path=self._ask_save_path,
             make_help_button=self._make_help_button,
             get_job_prefix=lambda: build_job_prefix(self.customer_name_var.get(), self.asset_id_var.get()),
+            on_send_to_dmm=self._send_ic_chart_to_dmm,
         )
 
         # Nintendo Switch sub-tabs (Fault Wizard, APX/RCM Detector & Error Codes)

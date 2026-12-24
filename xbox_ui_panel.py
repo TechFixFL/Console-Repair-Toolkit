@@ -29,6 +29,7 @@ from xbox_pico_client import (
     list_xbox_serial_ports,
     validate_uf2_file,
 )
+from xbox_board_map_tab import XboxBoardMapTab
 from xbox_hdd_tab import XboxOneHddPrepTab
 from xbox_pinouts import build_xbox_pinout_notebook, open_xbox_pinout_window
 from xbox_series_ssd_tab import XboxSeriesSsdClonerTab
@@ -62,12 +63,14 @@ class XboxSuitePanel:
         ask_save_path,
         make_help_button,
         get_job_prefix,
+        on_send_to_dmm=None,
     ) -> None:
         self.parent = parent
         self.root = root
         self._ask_save_path = ask_save_path
         self._make_help_button = make_help_button
         self._get_job_prefix = get_job_prefix
+        self._on_send_to_dmm = on_send_to_dmm
 
         # Live POST Monitor state
         self.pico_client = XboxPicoClient()
@@ -117,6 +120,8 @@ class XboxSuitePanel:
             return "xbox_hdd"
         if sel == str(self.tab_series_ssd):
             return "xbox_series_ssd"
+        if sel == str(self.tab_board_map):
+            return "xbox_rails"
         return "xbox_post"
 
     def _build_ui(self) -> None:
@@ -128,12 +133,14 @@ class XboxSuitePanel:
         self.tab_flasher = ttk.Frame(self.notebook)
         self.tab_hdd = ttk.Frame(self.notebook)
         self.tab_series_ssd = ttk.Frame(self.notebook)
+        self.tab_board_map = ttk.Frame(self.notebook)
 
         self.notebook.add(self.tab_post, text="  1. Live POST / SMC Monitor (Pico 2)  ")
         self.notebook.add(self.tab_lookup, text="  2. Offline Error & E-Code Lookup  ")
         self.notebook.add(self.tab_flasher, text="  3. Pico 2 Flasher & Wiring  ")
         self.notebook.add(self.tab_hdd, text="  4. Xbox One HDD Prep  ")
         self.notebook.add(self.tab_series_ssd, text="  5. Series X|S SSD Cloner  ")
+        self.notebook.add(self.tab_board_map, text="  6. Power Rails & Board Map  ")
 
         self._build_post_tab()
         self._build_lookup_tab()
@@ -149,6 +156,12 @@ class XboxSuitePanel:
             ask_save_path=self._ask_save_path,
             make_help_button=self._make_help_button,
             on_jump_to_osu1=lambda: self.notebook.select(self.tab_hdd),
+        )
+        self.board_map_panel = XboxBoardMapTab(
+            parent=self.tab_board_map,
+            root=self.root,
+            make_help_button=self._make_help_button,
+            on_send_to_dmm=self._on_send_to_dmm,
         )
 
     # =========================================================================

@@ -14,3 +14,17 @@ All bundled board photographs in this directory are released under CC0 1.0 Unive
    - Source  : https://commons.wikimedia.org/wiki/File:Sony@Motherboard@Side_B@EDM-010_(50980097077).jpg
    - License : CC0 1.0 Universal (Public Domain)
    - Notes   : Cropped to the full-color quadrant and resized to 2400x2100 for bench readability.
+
+3. xbox_one_x_front.jpg & xbox_one_x_back.jpg (Xbox One X — Scorpio Motherboard Front & Back)
+   - Author  : Oligopolism (Wikimedia Commons)
+   - Source  : https://commons.wikimedia.org/wiki/File:XBOX_ONE_X_Motherboard_Front_and_Back.jpg
+   - License : CC0 1.0 Universal (Public Domain)
+   - Notes   : Split into Front (APU side) and Back (Southbridge side), leveled horizontally, and resized to 2200px wide.
+
+4. xbox_one_og_front.jpg (Xbox One Original — Durango Motherboard Front)
+   - Author  : Evan-Amos (Wikimedia Commons)
+   - Source  : https://commons.wikimedia.org/wiki/File:Microsoft-Xbox-One-Motherboard-01.jpg
+   - License : Public Domain (PD-self)
+   - Notes   : Resized to 2200px wide for bench readability.
+
+Note: No CC0 / Public Domain motherboard photos exist on Wikimedia Commons for Xbox Series S, Xbox Series X, Xbox One S, or PS5 EDM-020..VSM-010 yet. Use "Attach Board Photo..." inside the Power Rails & Board Map tab to attach your own bench photos locally (%LOCALAPPDATA%).

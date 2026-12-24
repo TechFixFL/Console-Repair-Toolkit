@@ -119,6 +119,20 @@ class Ps5BoardMapTab:
         make_help_button,
         on_send_to_dmm,
         store_path: Path | None = None,
+        *,
+        platform_name: str = "PS5",
+        help_section: str = "ps5_rails",
+        help_tooltip: str = "PS5 Power Rails & Board Map Help (Standby vs Power-On, Local Photos & Pin Markers)",
+        revisions_provider=get_ps5_board_revisions,
+        bundled_photo_resolver=get_bundled_board_photo,
+        default_pins_resolver=get_default_board_pins,
+        dmm_template_builder=revision_rails_to_dmm_template,
+        side_labels: tuple[str, str] = ("Front (APU)", "Back (Clamp/SB)"),
+        third_filter_label: str = "Fuses",
+        third_stage_heading: str = "3. KEY FUSES (Unpowered 0Ω)",
+        table_heading: str = "2. Standby / Power-On Voltage Rails & Fuses",
+        bundled_credit_text: str = "Wikimedia Commons CC0 / Public Domain",
+        footer_links: list[tuple[str, str]] | None = None,
     ) -> None:
         self.parent = parent
         self.root = root
@@ -126,9 +140,31 @@ class Ps5BoardMapTab:
         self._on_send_to_dmm = on_send_to_dmm
         self._store_path = store_path
 
-        self.revisions: list[Ps5BoardRevisionSpec] = get_ps5_board_revisions()
-        self.rev_by_title: dict[str, Ps5BoardRevisionSpec] = {r.title: r for r in self.revisions}
-        self.current_rev: Ps5BoardRevisionSpec = self.revisions[0]
+        self._platform_name = platform_name
+        self._help_section = help_section
+        self._help_tooltip = help_tooltip
+        self._bundled_photo_resolver = bundled_photo_resolver
+        self._default_pins_resolver = default_pins_resolver
+        self._dmm_template_builder = dmm_template_builder
+        self._side_labels = side_labels
+        self._third_filter_label = third_filter_label
+        self._third_stage_heading = third_stage_heading
+        self._table_heading = table_heading
+        self._bundled_credit_text = bundled_credit_text
+        self._footer_links = (
+            footer_links
+            if footer_links is not None
+            else [
+                ("Wikimedia (EDM-010 CC0)", WIKIMEDIA_EDM010_URL),
+                ("RetroSix", RETROSIX_PS5_URL),
+                ("Repair.wiki (Slim)", REPAIR_WIKI_SLIM_URL),
+                ("Repair.wiki (PS5)", REPAIR_WIKI_PS5_URL),
+            ]
+        )
+
+        self.revisions: list = list(revisions_provider())
+        self.rev_by_title: dict[str, object] = {r.title: r for r in self.revisions}
+        self.current_rev = self.revisions[0]
 
         self.board_maps: dict[str, BoardPhotoMapData] = load_all_board_maps(self._store_path)
 
@@ -183,16 +219,16 @@ class Ps5BoardMapTab:
 
         ttk.Label(top, text="Side:").pack(side="left")
         ttk.Radiobutton(
-            top, text="Front (APU)", value="front", variable=self.side_var, command=self._on_revision_or_side_changed
+            top, text=self._side_labels[0], value="front", variable=self.side_var, command=self._on_revision_or_side_changed
         ).pack(side="left", padx=4)
         ttk.Radiobutton(
-            top, text="Back (Clamp/SB)", value="back", variable=self.side_var, command=self._on_revision_or_side_changed
+            top, text=self._side_labels[1], value="back", variable=self.side_var, command=self._on_revision_or_side_changed
         ).pack(side="left", padx=(2, 10))
 
         self._make_help_button(
             top,
-            "ps5_rails",
-            "PS5 Power Rails & Board Map Help (Standby vs Power-On, Local Photos & Pin Markers)",
+            self._help_section,
+            self._help_tooltip,
         ).pack(side="right", padx=(6, 0))
 
         tk.Button(
@@ -300,25 +336,21 @@ class Ps5BoardMapTab:
         foot = ttk.Frame(left)
         foot.pack(fill="x", pady=(4, 0))
         ttk.Label(foot, textvariable=self.photo_status_var, font=("Consolas", 8), foreground="#475569").pack(side="left")
-        ttk.Button(foot, text="Wikimedia (EDM-010 CC0)", command=lambda: webbrowser.open(WIKIMEDIA_EDM010_URL)).pack(
-            side="right", padx=(4, 0)
-        )
-        ttk.Button(foot, text="RetroSix", command=lambda: webbrowser.open(RETROSIX_PS5_URL)).pack(side="right", padx=(4, 0))
-        ttk.Button(foot, text="Repair.wiki (Slim)", command=lambda: webbrowser.open(REPAIR_WIKI_SLIM_URL)).pack(
-            side="right", padx=(4, 0)
-        )
-        ttk.Button(foot, text="Repair.wiki (PS5)", command=lambda: webbrowser.open(REPAIR_WIKI_PS5_URL)).pack(side="right")
+        for idx, (lbl, url) in enumerate(self._footer_links):
+            ttk.Button(foot, text=lbl, command=lambda u=url: webbrowser.open(u)).pack(
+                side="right", padx=(4, 0) if idx < len(self._footer_links) - 1 else (0, 0)
+            )
 
         # --- RIGHT PANE: Filterable Voltage & Fuse Table + DCPS Current Reference ---
         right = ttk.Frame(paned)
         paned.add(right, weight=2)
 
-        tbl_frame = ttk.LabelFrame(right, text="2. Standby / Power-On Voltage Rails & Fuses", padding=6)
+        tbl_frame = ttk.LabelFrame(right, text=self._table_heading, padding=6)
         tbl_frame.pack(fill="both", expand=True, pady=(0, 6))
 
         frow = ttk.Frame(tbl_frame)
         frow.pack(fill="x", pady=(0, 5))
-        for lbl, val in [("All", "all"), ("Standby", "standby"), ("Power-On", "power_on"), ("Fuses", "fuse")]:
+        for lbl, val in [("All", "all"), ("Standby", "standby"), ("Power-On", "power_on"), (self._third_filter_label, "fuse")]:
             ttk.Radiobutton(
                 frow, text=lbl, value=val, variable=self.filter_var, command=self._refresh_rail_table
             ).pack(side="left", padx=4)
@@ -425,13 +457,13 @@ class Ps5BoardMapTab:
         if img_str and Path(img_str).is_file():
             resolved_path = Path(img_str)
         else:
-            bundled = get_bundled_board_photo(self.current_rev.rev_id, self.side_var.get())
+            bundled = self._bundled_photo_resolver(self.current_rev.rev_id, self.side_var.get())
             if bundled is not None:
                 resolved_path = bundled
                 using_bundled = True
                 # Seed starter verified pins if user hasn't customized pins yet for this bundled board
                 if not mdata.pins:
-                    defaults = get_default_board_pins(self.current_rev.rev_id, self.side_var.get())
+                    defaults = self._default_pins_resolver(self.current_rev.rev_id, self.side_var.get())
                     if defaults:
                         mdata.pins.update(defaults)
 
@@ -443,7 +475,7 @@ class Ps5BoardMapTab:
                 self._loaded_img_path = str(resolved_path)
                 if using_bundled:
                     self.photo_status_var.set(
-                        f"Built-in CC0 Photo: {resolved_path.name} (Fritzchens Fritz / Wikimedia Commons)"
+                        f"Built-in CC0/PD Photo: {resolved_path.name} ({self._bundled_credit_text})"
                     )
                     self.btn_remove_photo.config(state="disabled")
                 else:
@@ -457,6 +489,12 @@ class Ps5BoardMapTab:
                 f"No photo attached for {self.current_rev.rev_id} ({self.side_var.get().upper()})"
             )
         self.btn_remove_photo.config(state="disabled")
+
+    @staticmethod
+    def _state_label(pt: BoardRailSpec) -> str:
+        if pt.state == "fuse" and pt.mode == "DIOD":
+            return "SHORT/DIOD"
+        return STATE_LABELS.get(pt.state, pt.state)
 
     def _refresh_rail_table(self) -> None:
         for item in self.tree.get_children():
@@ -479,7 +517,7 @@ class Ps5BoardMapTab:
                 "",
                 "end",
                 iid=iid,
-                values=(p.point_id, STATE_LABELS.get(p.state, p.state), p.expected_label, placed, p.location_hint),
+                values=(p.point_id, self._state_label(p), p.expected_label, placed, p.location_hint),
                 tags=(p.state,),
             )
             if p.point_id == self.selected_point_id:
@@ -494,7 +532,7 @@ class Ps5BoardMapTab:
     def _select_point(self, pt: BoardRailSpec) -> None:
         self.selected_point_id = pt.point_id
         self.selected_detail_var.set(
-            f"[{STATE_LABELS.get(pt.state, pt.state)}] {pt.point_id} — {pt.signal} ({pt.expected_label})\n"
+            f"[{self._state_label(pt)}] {pt.point_id} — {pt.signal} ({pt.expected_label})\n"
             f"Location: {pt.location_hint}\n"
             f"Fault Check: {pt.fault_hint}"
         )
@@ -523,7 +561,7 @@ class Ps5BoardMapTab:
             else [("PNG / GIF Images", "*.png *.gif"), ("All Files", "*.*")]
         )
         chosen = filedialog.askopenfilename(
-            title=f"Attach Local Board Photo for PS5 {self.current_rev.rev_id} ({self.side_var.get().upper()})",
+            title=f"Attach Local Board Photo for {self._platform_name} {self.current_rev.rev_id} ({self.side_var.get().upper()})",
             filetypes=ftypes,
         )
         if not chosen:
@@ -573,7 +611,7 @@ class Ps5BoardMapTab:
             self._redraw_canvas()
 
     def _reset_default_pins(self) -> None:
-        defaults = get_default_board_pins(self.current_rev.rev_id, self.side_var.get())
+        defaults = self._default_pins_resolver(self.current_rev.rev_id, self.side_var.get())
         mdata = self._current_map_data()
         mdata.pins = dict(defaults)
         save_all_board_maps(self.board_maps, self._store_path)
@@ -770,7 +808,7 @@ class Ps5BoardMapTab:
         c.create_text(
             cw / 2,
             24,
-            text=f"PS5 {self.current_rev.rev_id} ({self.side_var.get().upper()}) — Standby & Power-On Rail Sequence",
+            text=f"{self._platform_name} {self.current_rev.rev_id} ({self.side_var.get().upper()}) — Standby & Power-On Rail Sequence",
             font=("Segoe UI", 11, "bold"),
             fill="#f8fafc",
         )
@@ -786,9 +824,9 @@ class Ps5BoardMapTab:
         gap = 14
         col_w = max(110, (cw - 2 * pad_x - 2 * gap) / 3.0)
         stages = [
-            ("1. STANDBY (AC Plugged In)", "standby", "#1d4ed8", "#1e3a8a"),
+            ("1. STANDBY (12V / AC Plugged In)", "standby", "#1d4ed8", "#1e3a8a"),
             ("2. POWER-ON (Press Power)", "power_on", "#b91c1c", "#7f1d1d"),
-            ("3. KEY FUSES (Unpowered 0Ω)", "fuse", "#b45309", "#78350f"),
+            (self._third_stage_heading, "fuse", "#b45309", "#78350f"),
         ]
         for idx, (heading, st_key, border, hdr_bg) in enumerate(stages):
             bx0 = pad_x + idx * (col_w + gap)
@@ -824,8 +862,10 @@ class Ps5BoardMapTab:
     # DMM HANDOFF & INTERACTIVE POP-OUT BOARD MAP WINDOW (WITH PAN & ZOOM)
     # =========================================================================
     def _send_to_dmm(self) -> None:
+        if self._on_send_to_dmm is None:
+            return
         mdata = self._current_map_data()
-        tpl = revision_rails_to_dmm_template(
+        tpl = self._dmm_template_builder(
             self.current_rev,
             filter_state=self.filter_var.get(),
             board_image_path=self._loaded_img_path,
@@ -844,7 +884,7 @@ class Ps5BoardMapTab:
                 pass
 
         win = tk.Toplevel(self.root)
-        win.title(f"PS5 Board Voltage Map — {self.current_rev.rev_id} ({self.side_var.get().upper()})")
+        win.title(f"{self._platform_name} Board Voltage Map — {self.current_rev.rev_id} ({self.side_var.get().upper()})")
         win.geometry("960x680")
         topmost_var = tk.BooleanVar(value=True)
         win.attributes("-topmost", True)
@@ -856,7 +896,7 @@ class Ps5BoardMapTab:
         hdr.pack(fill="x")
         ttk.Label(
             hdr,
-            text=f"PS5 {self.current_rev.rev_id} ({self.side_var.get().upper()}) — Drag to Pan, Scroll to Zoom",
+            text=f"{self._platform_name} {self.current_rev.rev_id} ({self.side_var.get().upper()}) — Drag to Pan, Scroll to Zoom",
             font=("Segoe UI", 9, "bold"),
         ).pack(side="left")
 

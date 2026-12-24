@@ -395,6 +395,54 @@ HELP_SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         ],
     ),
     (
+        "ps5_qa_usb",
+        "PS5 7: QA USB Creator",
+        [
+            ("h1", "PS5 Sub-Tab 7 — PS5 QA USB Drive Creator (256 GB+ bmap Flasher + Companion exFAT Stick)"),
+            (
+                "body",
+                "Built-in replacement for balenaEtcher for creating the two-drive PS5 QA diagnostic kit: "
+                "(1) a bmap-aware raw USB flasher for QA_256GB.zip (streaming directly from .zip with zero 256 GB temp extraction "
+                "and per-range SHA-256 read-back verification), and (2) an exFAT companion USB stick prep tool for usb_root.zip.",
+            ),
+            (
+                "warn",
+                "Windows OS/Boot drives (C:) are permanently hidden and hard-blocked from both flashing and formatting. "
+                "Step 1 requires Administrator privileges and typing 'DISK <N>' to confirm before erasing the target drive.",
+            ),
+            ("h2", "Step 1 — Flash Drive 1 (256 GB+ USB 3.0 Extended Storage)"),
+            (
+                "item",
+                "Why >= 256 GB Is Mandatory  —  PlayStation 5 OS enforces a strict 250 GB minimum for USB Extended Storage "
+                "and encrypts UFS2 filesystem metadata all the way to byte 256,060,514,304. Use a 256 GB+ USB 3.0 SSD/HDD "
+                "(256 GB SATA/NVMe SSD in a USB enclosure, 500 GB, or 1 TB drive).",
+            ),
+            (
+                "item",
+                "Fast bmap Streaming  —  Reads .meta/image.bmap inside QA_256GB.zip and writes only the ~1.15 GiB of mapped "
+                "blocks (skipping 99.5% empty space), then verifies every single written range against its SHA-256 checksum.",
+            ),
+            (
+                "item",
+                "Ignore Windows Format Prompt  —  Because PS5 Extended Storage is encrypted raw, Windows may pop up "
+                "'You need to format the disk' after flashing completes. Click CANCEL and safely eject.",
+            ),
+            ("h2", "Step 2 — Prepare Drive 2 (Companion exFAT USB Stick)"),
+            (
+                "item",
+                "Format exFAT & Copy usb_root.zip  —  Any size USB flash drive formatted exFAT (PS5 cannot read NTFS). "
+                "Extracts usb_root.zip directly to the drive root (<Drive>:\\data\\...) while preserving empty directories "
+                "and zero-byte startup marker files.",
+            ),
+            ("h2", "Step 3 — Running on the PS5"),
+            (
+                "item",
+                "Plug Drive 1 (256 GB+ QA) into a rear SuperSpeed USB 3.0 port and Drive 2 (exFAT usb_root) into a second "
+                "USB port on the PS5, power on, wait for Extended Storage to mount, and launch the QA diagnostic tool.",
+            ),
+        ],
+    ),
+    (
         "xbox_post",
         "Xbox 1: Live POST",
         [
@@ -590,6 +638,46 @@ HELP_SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
                 "item",
                 "4. Run OSU1 on the Console  —  Install the cloned SSD into the Xbox Series X|S, boot to Troubleshooter, "
                 "and run the Official Offline System Update (OSU1) from an NTFS USB stick (prepable via Sub-Tab 4).",
+            ),
+        ],
+    ),
+    (
+        "xbox_rails",
+        "Xbox 6: Power Rails",
+        [
+            ("h1", "Xbox Sub-Tab 6 — Power Rails, Liquid-Damage Triage & Board Map"),
+            (
+                "body",
+                "Interactive Standby vs. Power-On rail reference, unpowered diode/short triage, 12V DCPS current signatures, "
+                "and local board photo pin-map annotator covering Xbox Series S (default), Xbox Series X, Xbox One X "
+                "(bundled CC0 Front & Back photos), Xbox One S, and Xbox One Original (bundled Public Domain Front photo).",
+            ),
+            (
+                "warn",
+                "Liquid-Damaged Boards: ALWAYS check unpowered diode/resistance on 12V_MAIN, 5V_STBY, 3.3V_STBY (TPS56C215), "
+                "1.8V_STBY (U34), and 1.1V_STBY coils BEFORE plugging in PSU or injecting 12V! When voltage-injecting a shorted "
+                "rail, NEVER exceed that rail's nominal voltage (e.g. max 1.0–1.5 V on 1.8V/12V shorts, 1.5–2 A limit).",
+            ),
+            ("h2", "Xbox Series S Standby Enable Sequence"),
+            (
+                "item",
+                "12V_MAIN -> V_5P0STBY (QL=8E / QL=7F) -> V_1P1STBY -> V_1P8STBY (U34) -> V_3P3STBY (TPS56C215, EN ~1.8V).",
+            ),
+            (
+                "item",
+                "Healthy 12V DCPS Cold Plug-In (Bare Board + Power Board): Brief cap spark -> 3–4 A (few sec) -> ~2.5 A "
+                "(brief init) -> settles to ~10 mA silent idle sleep.",
+            ),
+            ("h2", "Attaching Bench Photos, Placing Pins & Live DMM Handoff"),
+            (
+                "item",
+                "Attach Board Photo...  —  No CC0 Wikimedia photo exists for Xbox Series S/X yet; snap an overhead photo "
+                "of the board on your bench and attach Front & Back locally (saved in %LOCALAPPDATA%).",
+            ),
+            (
+                "item",
+                "Send to DMM Tab ->  —  Opens the selected Xbox rail list alongside your board photo in Bench Diagnostics "
+                "with live Green/Yellow/Red measured values and annotated PNG export.",
             ),
         ],
     ),
