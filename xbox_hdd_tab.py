@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 from xbox_one_hdd import (
     LAYOUT_MODE_LABELS,
     PhysicalDiskInfo,
+    close_root_after_relaunch,
     compute_xbox_one_layout,
     copy_directory_resilient,
     copy_osu1_package,
@@ -301,7 +302,7 @@ class XboxOneHddPrepTab:
             "Relaunch Console Repair Toolkit as Administrator now?",
         ):
             if relaunch_as_admin():
-                self.root.destroy()
+                close_root_after_relaunch(self.root)
             else:
                 messagebox.showerror("UAC Cancelled", "Administrator elevation was cancelled or blocked.")
 

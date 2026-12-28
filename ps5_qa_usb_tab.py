@@ -23,6 +23,7 @@ from ps5_qa_usb import (
 )
 from xbox_one_hdd import (
     PhysicalDiskInfo,
+    close_root_after_relaunch,
     is_admin,
     list_physical_disks,
     relaunch_as_admin,
@@ -179,11 +180,10 @@ class Ps5QaUsbTab:
             self.btn_relaunch.config(state="normal")
 
     def _relaunch_admin(self) -> None:
-        ok, err = relaunch_as_admin()
-        if ok:
-            self.root.destroy()
-        elif err:
-            messagebox.showerror("Admin Relaunch Failed", err)
+        if relaunch_as_admin():
+            close_root_after_relaunch(self.root)
+        else:
+            messagebox.showerror("UAC Cancelled", "Administrator elevation was cancelled or blocked.")
 
     # =========================================================================
     # UI LAYOUT

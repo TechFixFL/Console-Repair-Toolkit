@@ -159,6 +159,7 @@ class PS5RepairToolkitApp:
         self.use_job_subfolder_var.trace_add("write", lambda *_: self._on_job_folder_setting_changed())
         self._update_job_preview()
         self.root.bind("<F1>", lambda _e: self._open_active_tab_help())
+        self.root._app_close_cb = self._on_close  # type: ignore[attr-defined]
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _get_epoch_year(self) -> int:

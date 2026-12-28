@@ -469,6 +469,25 @@ def relaunch_as_admin() -> bool:
     return rc > 32
 
 
+def close_root_after_relaunch(root) -> None:
+    """Cleanly disconnect hardware monitors and close the old non-admin window after UAC relaunch."""
+    cb = getattr(root, "_app_close_cb", None)
+    try:
+        if callable(cb):
+            cb()
+            return
+    except Exception:
+        pass
+    try:
+        root.quit()
+    except Exception:
+        pass
+    try:
+        root.destroy()
+    except Exception:
+        pass
+
+
 def _run_powershell(script: str, timeout: int = 180) -> str:
     proc = subprocess.run(
         [

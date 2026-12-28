@@ -6,7 +6,7 @@
 
 ## Included Binary
 - **`Console_Repair_Toolkit.exe`** (Windows 64-bit standalone executable — includes Python runtime, Tkinter UI, `Pillow`, `pyserial`, bundled CC0/PD board photos, and 64-bit `CH341DLLA64.DLL`)
-- **SHA-256:** `DB993F2E2EC1EE12FAF40C4978FE8DF0188DC48D2A6CE88C2B4C767DCB57D41D`
+- **SHA-256:** `84BA1C37F382901A31835701A7F518B1A850396DDEC8D909419BB4D29CC080F7`
 
 ## What's New in v1.0.2
 - **PS5 Sub-Tab 7 — QA USB Drive Creator:** Built-in replacement for balenaEtcher for preparing the two-drive PS5 QA kit: streams `.zip`/`.img` directly using `.meta/image.bmap` (writing only mapped blocks + full per-range SHA-256 read-back verification with OS/C: hard-block and `DISK <N>` confirmation), companion **exFAT** formatting and verified `usb_root.zip` extraction to the second USB stick's root, **one-click Windows Safe Eject prompts after both Step 1 and Step 2** (plus manual `Eject Drive` / `Eject` buttons), and built-in step-by-step PS5 bench instructions.
@@ -15,6 +15,7 @@
 - **Live-Updating Board Photo Map in `Bench Diagnostics (DMM)`:** Clicking `Send to DMM Tab ->` from PS5 Board Map automatically opens the board photo side-by-side (or popped out Always-on-Top) with two-way pin selection, **live Green/Yellow/Red PASS/FAIL + measured value labels**, and **Export Board PNG** for customer tickets (and cleanly hides the 19-pin HDMI strip whenever non-HDMI charts are sent from another tab).
 - **Universal `SCPI Meter` Support & Console-Grouped Test Chart Dropdown:** Generalized DMM meter interface to **`SCPI Meter`** with selectable Baud rate (`9600–115200`), raw **LAN TCP (`IP:5025`)** support, automatic `MEAS1?`/`MEAS?`/`READ?`/`FETC?` query probing, and Test Charts cleanly organized under `── PlayStation 5 ──`, `── Xbox ──`, `── Nintendo Switch ──`, and `── Custom / Shared Charts ──` headers.
 - **Responsive IC Reference Diagrams & Text Wrapping:** Visual Package / Block Diagrams (SOIC-8, QFN-38/40/80, and PMIC/BGA blocks) now auto-scale smoothly to any window size, wrap titles/headers/selected-pin banners cleanly without overlapping the legend or pin callouts, and add a draggable divider between the diagram and notes (plus vertical auto-scaling in Pop-Out windows).
+- **Clean Administrator Relaunch:** Clicking **Relaunch as Administrator** (in PS5 QA USB Creator, Xbox One HDD Prep, or Xbox Series X|S SSD Cloner) now cleanly disconnects open hardware monitors and automatically closes the previous non-admin window once the elevated instance launches.
 
 ## Highlights
 - **Shared Active Customer / Job Bar:** Automatically names all saved PS5, Xbox, Switch, and DMM dumps, patched BINs, logs, and reports as `CustomerName_AssetID_<Suffix>.<ext>` inside an optional auto-created `<BaseFolder>\<CustomerName_AssetID>\` subfolder.
