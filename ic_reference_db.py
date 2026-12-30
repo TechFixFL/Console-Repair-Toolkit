@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -40,6 +41,17 @@ class IcReferenceEntry:
     datasheet_url: str = ""
     pins: list[IcPinEntry] = field(default_factory=list)
     is_custom: bool = False
+    reference_image: str = ""  # Optional bundled macro photo filename in assets/boards/
+    reference_pins: dict[str, tuple[float, float]] = field(default_factory=dict)  # pin -> (norm_x, norm_y)
+
+
+def get_bundled_ic_photo(entry: IcReferenceEntry) -> Path | None:
+    """Resolve an IC entry's bundled reference photo inside assets/boards/ (dev or PyInstaller _MEIPASS)."""
+    if not entry.reference_image:
+        return None
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    candidate = base / "assets" / "boards" / entry.reference_image
+    return candidate if candidate.is_file() else None
 
 
 def _build_mn864739_pins() -> list[IcPinEntry]:
@@ -244,38 +256,55 @@ def get_builtin_ics() -> list[IcReferenceEntry]:
         ),
         IcReferenceEntry(
             ic_id="ps5_da9081",
-            part_number="DA9081",
-            title="Dialog Multi-Channel System / Southbridge PMIC",
+            part_number="DA9081 / RT5127",
+            title="Dialog DA9081 / Richtek RT5127 PS5 SSD PMIC (Interchangeable)",
             platform="PS5",
             category="Power / PMIC",
-            package="QFN / BGA (Custom Sony OTP Profile)",
+            package="QFN (PS5 SSD PMIC — DA9081 ↔ RT5127 Interchangeable)",
             diagram_kind="pmic_block",
             pin_count=0,
             summary=(
-                "Integrated Dialog power management IC on PS5 motherboards housing multiple buck converters and LDOs "
-                "feeding Southbridge, SSD controller, and auxiliary standby/wake logic rails. Configured with a "
-                "Sony-specific OTP profile — replacement chips MUST come from a compatible PS5 donor board."
+                "Multi-channel PS5 SSD Power Management IC — Dialog/Renesas DA9081 and Richtek RT5127 are directly "
+                "interchangeable on PS5 motherboards. Supplied by 5V Input (via 2R2 resistor & input caps) and enabled "
+                "by a 3.3V Power-On ONLY Enable signal, it generates all five Power-On ONLY SSD rails: 0.8V (SSD Controller, "
+                "50–70 Ω = OK), 1.2V (SSD DDR4 Cache), 1.2V (SSD Memory Modules), 1.8V (SSD Controller), and 2.5V (SSD Memory Modules)."
             ),
             power_rails=[
-                "Inputs: 12V Main/Standby & 5V/3.3V Standby upstream rails",
-                "Outputs: +3.3V STBY, +1.8V STBY/AUX, +1.1V / +1.15V Core, +1.9V Aux",
-                "Healthy PS5 Standby Current on DCPS: ~7 mA – 10 mA",
+                "5V_IN (Input): +5.0V Input via 2R2 resistor & input caps (also secondary 5V input side)",
+                "EN_3V3 (Enable): +3.3V Enable — Power-On ONLY",
+                "V0P8_CTRL: +0.8V -> SSD Controller — Power-On ONLY (unpowered resistance 50–70 Ω = OK)",
+                "V1P2_DDR4: +1.2V -> SSD DDR4 Cache — Power-On ONLY",
+                "V1P2_NAND: +1.2V -> SSD Memory Modules (NAND) — Power-On ONLY",
+                "V1P8_CTRL: +1.8V -> SSD Controller — Power-On ONLY",
+                "V2P5_NAND: +2.5V -> SSD Memory Modules (NAND) — Power-On ONLY",
             ],
             common_faults=[
-                "Dead / No Beep / 0 mA: Missing 12V/5V input or shorted 3.3V/1.8V standby output rail.",
-                "1-Beep / 2-Second BLOD Shutdown: Check 1.1V/1.15V core & 1.9V rails during power-on pulse.",
-                "EN Pin Stuck Low (~0.5V instead of ~3.3V): Upstream short or Southbridge protective latch.",
+                "1-Beep / Instant Shutoff / UART 80801101 (SSD Controller Fault): Verify 5V_IN (2R2 resistor), EN_3V3 during power-on, and all five Power-On ONLY output rails.",
+                "Shorted 0.8V SSD Controller Rail: Unpowered resistance of 50–70 Ω to GND is NORMAL; < 5 Ω indicates a shorted SSD controller or decoupling cap.",
+                "Missing All Outputs with 5V_IN Present: Check EN_3V3 pad (3.3V Power-On ONLY) — if EN_3V3 is high and outputs stay 0V, DA9081/RT5127 is bad or an output rail is shorted.",
+                "Blown / High-Resistance 2R2 Resistor: Check 5V on both sides of the 2R2 input resistor before replacing the PMIC.",
             ],
-            replacements="Must be pulled from a matching PS5 donor board (factory OTP configuration is required).",
-            datasheet_url="https://www.google.com/search?q=DA9081+PS5+PMIC+voltages+repair",
+            replacements="Dialog/Renesas DA9081 and Richtek RT5127 are direct drop-in interchangeable PS5 SSD PMICs.",
+            datasheet_url="https://www.google.com/search?q=DA9081+RT5127+PS5+SSD+PMIC+voltages",
             pins=[
-                IcPinEntry("VIN_12V", "12V Primary Input", "power", "11.4–12.6 V (DC)", "VOLT_DC", 11.4, 12.6, "Main PSU 12V feed"),
-                IcPinEntry("V3P3_STBY", "+3.3V Standby Output", "power", "3.15–3.45 V (DC)", "VOLT_DC", 3.15, 3.45, "Feeds Southbridge & W25Q16JV NOR"),
-                IcPinEntry("V1P8_STBY", "+1.8V Standby / Aux Output", "power", "1.72–1.88 V (DC)", "VOLT_DC", 1.72, 1.88, "Low-voltage standby & CMOS rail"),
-                IcPinEntry("V1P1_CORE", "+1.1V / 1.15V Core Output", "power", "1.05–1.20 V (On)", "VOLT_DC", 1.05, 1.20, "Active upon power-button wake"),
-                IcPinEntry("V1P9_AUX", "+1.9V Auxiliary Output", "power", "1.82–1.98 V (On)", "VOLT_DC", 1.82, 1.98, "Check during 1-beep/BLOD faults"),
-                IcPinEntry("EN", "PMIC Enable Input", "ctrl", "~3.3 V High (On)", "VOLT_DC", 2.8, 3.5, "Stuck low (~0.5V) = Southbridge latch or upstream short"),
+                IcPinEntry("5V_IN", "5.0V Input Supply (Input Cap / 2R2)", "power", "4.80–5.25 V (Input)", "VOLT_DC", 4.75, 5.25, "Bottom pad of large vertical 5V input cap next to 2R2 resistor (also secondary 5V caps on right)"),
+                IcPinEntry("EN_3V3", "3.3V Enable (Power-On ONLY)", "ctrl", "2.80–3.50 V (Power-On ONLY)", "VOLT_DC", 2.70, 3.60, "Left pad of 0402 cap on 3.3V Enable trace (same node as bare copper test pad directly above it)"),
+                IcPinEntry("V0P8_CTRL", "0.8V -> SSD Controller (50–70 Ω = OK)", "power", "0.75–0.85 V (Power-On ONLY)", "VOLT_DC", 0.72, 0.88, "Right (+) pad of the 3 stacked upper-left output caps; 50–70 Ω to GND unpowered is OK"),
+                IcPinEntry("V1P2_DDR4", "1.2V -> SSD DDR4 Cache", "power", "1.14–1.26 V (Power-On ONLY)", "VOLT_DC", 1.12, 1.28, "Left (+) pad of the 2 stacked upper-right output caps; Power-On ONLY"),
+                IcPinEntry("V1P2_NAND", "1.2V -> SSD Memory Modules", "power", "1.14–1.26 V (Power-On ONLY)", "VOLT_DC", 1.12, 1.28, "Top (+) pad of the 2 vertical bottom-left output caps; Power-On ONLY"),
+                IcPinEntry("V1P8_CTRL", "1.8V -> SSD Controller", "power", "1.72–1.88 V (Power-On ONLY)", "VOLT_DC", 1.70, 1.90, "Left (+) pad of the horizontal bottom-center output cap; Power-On ONLY"),
+                IcPinEntry("V2P5_NAND", "2.5V -> SSD Memory Modules", "power", "2.38–2.62 V (Power-On ONLY)", "VOLT_DC", 2.35, 2.65, "Left (+) pad of the 2 stacked lower-right output caps; Power-On ONLY"),
             ],
+            reference_image="ic_da9081_rt5127.jpg",
+            reference_pins={
+                "5V_IN": (0.340, 0.625),
+                "EN_3V3": (0.686, 0.420),
+                "V0P8_CTRL": (0.340, 0.228),
+                "V1P2_DDR4": (0.644, 0.175),
+                "V1P2_NAND": (0.436, 0.842),
+                "V1P8_CTRL": (0.522, 0.813),
+                "V2P5_NAND": (0.709, 0.704),
+            },
         ),
         IcReferenceEntry(
             ic_id="ps5_tlv62090",
@@ -697,6 +726,7 @@ def ic_to_dmm_template(entry: IcReferenceEntry) -> DiagnosticChartTemplate:
             )
         )
     default_mode = "DIOD" if modes_seen.count("DIOD") >= modes_seen.count("VOLT_DC") else "VOLT_DC"
+    ref_photo = get_bundled_ic_photo(entry)
     return DiagnosticChartTemplate(
         template_id=f"ic_{entry.ic_id}",
         name=f"{entry.part_number} — Key Pins / Rails ({entry.platform})",
@@ -709,4 +739,6 @@ def ic_to_dmm_template(entry: IcReferenceEntry) -> DiagnosticChartTemplate:
         ),
         points=points,
         is_custom=False,
+        board_image_path=str(ref_photo) if ref_photo is not None else "",
+        board_pins=dict(entry.reference_pins) if (ref_photo is not None and entry.reference_pins) else {},
     )

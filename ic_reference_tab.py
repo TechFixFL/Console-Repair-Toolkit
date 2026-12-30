@@ -9,9 +9,18 @@ import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
+try:
+    from PIL import Image, ImageTk  # type: ignore
+    PIL_AVAILABLE = True
+except Exception:
+    Image = None
+    ImageTk = None
+    PIL_AVAILABLE = False
+
 from ic_reference_db import (
     IcPinEntry,
     IcReferenceEntry,
+    get_bundled_ic_photo,
     get_builtin_ics,
     ic_to_dmm_template,
     load_custom_ics,
@@ -19,6 +28,8 @@ from ic_reference_db import (
     save_custom_ic,
     save_ic_attachment,
 )
+
+_REF_PIL_CACHE: dict[str, object] = {}
 
 PIN_TYPE_COLORS = {
     "power": ("#ef4444", "#ffffff"),  # Red
@@ -183,8 +194,12 @@ def draw_ic_package_diagram(
     canvas: tk.Canvas,
     entry: IcReferenceEntry,
     selected_pin: str = "",
+    *,
+    zoom: float = 1.0,
+    pan_x: float = 0.0,
+    pan_y: float = 0.0,
 ) -> dict[str, tuple[int, int, int, int]]:
-    """Render an auto-scaling interactive top-view IC package or power-block diagram."""
+    """Render an auto-scaling interactive top-view IC package, photo overlay, or power-block diagram."""
     canvas.delete("all")
     hit_rects: dict[str, tuple[int, int, int, int]] = {}
 
@@ -203,11 +218,35 @@ def draw_ic_package_diagram(
 
     w = max(180, raw_w)
     h = max(140, raw_h)
+    zoom = max(1.0, min(8.0, float(zoom)))
+    if zoom <= 1.001:
+        zoom = 1.0
+        pan_x = 0.0
+        pan_y = 0.0
 
     header_bottom = _draw_diagram_header(canvas, w, entry)
     pin_map = {p.pin: p for p in entry.pins}
     content_bottom = _draw_selected_banner(canvas, w, h, header_bottom, pin_map.get(selected_pin))
 
+    ref_photo = get_bundled_ic_photo(entry)
+    if ref_photo is not None and PIL_AVAILABLE and Image is not None and ImageTk is not None:
+        if _draw_reference_photo_overlay(
+            canvas,
+            w,
+            header_bottom,
+            content_bottom,
+            entry,
+            ref_photo,
+            pin_map,
+            selected_pin,
+            hit_rects,
+            zoom=zoom,
+            pan_x=pan_x,
+            pan_y=pan_y,
+        ):
+            return hit_rects
+
+    chrome_ids = set(canvas.find_all())
     if entry.diagram_kind == "soic8":
         _draw_soic8(canvas, w, header_bottom, content_bottom, entry, pin_map, selected_pin, hit_rects)
     elif entry.diagram_kind in ("qfn40", "qfn38", "qfn80"):
@@ -215,7 +254,227 @@ def draw_ic_package_diagram(
     else:
         _draw_pmic_block(canvas, w, header_bottom, content_bottom, entry, selected_pin, hit_rects)
 
+    if zoom > 1.001 or abs(pan_x) > 0.5 or abs(pan_y) > 0.5:
+        cx = w / 2.0
+        cy = (header_bottom + content_bottom) / 2.0
+        body_ids = [iid for iid in canvas.find_all() if iid not in chrome_ids]
+        for iid in body_ids:
+            canvas.scale(iid, cx, cy, zoom, zoom)
+            canvas.move(iid, pan_x, pan_y)
+            if canvas.type(iid) == "text":
+                try:
+                    fspec = canvas.itemcget(iid, "font")
+                    parts = canvas.tk.splitlist(fspec)
+                    if len(parts) >= 2:
+                        base_sz = abs(int(parts[1]))
+                        new_sz = max(6, min(24, int(round(base_sz * min(zoom, 2.5)))))
+                        new_font = (parts[0], new_sz, *parts[2:])
+                        canvas.itemconfigure(iid, font=new_font)
+                except Exception:
+                    pass
+        # Transform clickable hit boxes to match zoomed/panned vector diagram
+        transformed: dict[str, tuple[int, int, int, int]] = {}
+        for pid, (x0, y0, x1, y1) in hit_rects.items():
+            nx0 = int(round((x0 - cx) * zoom + cx + pan_x))
+            ny0 = int(round((y0 - cy) * zoom + cy + pan_y))
+            nx1 = int(round((x1 - cx) * zoom + cx + pan_x))
+            ny1 = int(round((y1 - cy) * zoom + cy + pan_y))
+            if ny1 >= header_bottom and ny0 <= content_bottom:
+                transformed[pid] = (nx0, max(header_bottom, ny0), nx1, min(content_bottom, ny1))
+        hit_rects = transformed
+
+        # Mask header & bottom banner strips so zoomed vector elements never overlap fixed chrome
+        bg_col = canvas.cget("bg") or "#f8fafc"
+        top_mask = canvas.create_rectangle(0, 0, w, header_bottom, fill=bg_col, outline="")
+        bot_mask = canvas.create_rectangle(0, content_bottom, w, h, fill=bg_col, outline="")
+        canvas.tag_raise(top_mask)
+        canvas.tag_raise(bot_mask)
+        for cid in chrome_ids:
+            canvas.tag_raise(cid)
+
     return hit_rects
+
+
+def _draw_reference_photo_overlay(
+    c: tk.Canvas,
+    w: int,
+    y_top: int,
+    y_bot: int,
+    entry: IcReferenceEntry,
+    photo_path: Path,
+    pin_map: dict[str, IcPinEntry],
+    selected_pin: str,
+    hit_rects: dict[str, tuple[int, int, int, int]],
+    *,
+    zoom: float = 1.0,
+    pan_x: float = 0.0,
+    pan_y: float = 0.0,
+) -> bool:
+    """Render an auto-scaling (and zoomable/pannable) reference macro photo with clickable test-point overlays."""
+    vp_x0 = 6
+    vp_y0 = y_top + 2
+    vp_x1 = max(vp_x0 + 80, w - 6)
+    vp_y1 = max(vp_y0 + 60, y_bot - 2)
+    vp_w = vp_x1 - vp_x0
+    vp_h = vp_y1 - vp_y0
+
+    key = str(photo_path)
+    pil_im = _REF_PIL_CACHE.get(key)
+    if pil_im is None:
+        try:
+            pil_im = Image.open(photo_path).convert("RGB")
+            _REF_PIL_CACHE[key] = pil_im
+        except Exception:
+            return False
+
+    iw, ih = pil_im.size
+    base_scale = min(vp_w / max(1, iw), vp_h / max(1, ih))
+    scale = base_scale * max(1.0, zoom)
+    full_w = max(40.0, iw * scale)
+    full_h = max(30.0, ih * scale)
+
+    if zoom <= 1.001:
+        pan_x = 0.0
+        pan_y = 0.0
+    else:
+        max_px = max(0.0, (full_w - vp_w) / 2.0 + vp_w * 0.25)
+        max_py = max(0.0, (full_h - vp_h) / 2.0 + vp_h * 0.25)
+        pan_x = max(-max_px, min(max_px, pan_x))
+        pan_y = max(-max_py, min(max_py, pan_y))
+
+    img_x0 = vp_x0 + (vp_w - full_w) / 2.0 + pan_x
+    img_y0 = vp_y0 + (vp_h - full_h) / 2.0 + pan_y
+
+    # Viewport crop so zooming up to 800% stays fast & crisp
+    vis_x0 = max(float(vp_x0), img_x0)
+    vis_y0 = max(float(vp_y0), img_y0)
+    vis_x1 = min(float(vp_x1), img_x0 + full_w)
+    vis_y1 = min(float(vp_y1), img_y0 + full_h)
+    if vis_x1 > vis_x0 + 1 and vis_y1 > vis_y0 + 1:
+        src_x0 = max(0, int((vis_x0 - img_x0) / scale))
+        src_y0 = max(0, int((vis_y0 - img_y0) / scale))
+        src_x1 = min(iw, int((vis_x1 - img_x0) / scale) + 1)
+        src_y1 = min(ih, int((vis_y1 - img_y0) / scale) + 1)
+        if src_x1 > src_x0 and src_y1 > src_y0:
+            cropped = pil_im.crop((src_x0, src_y0, src_x1, src_y1))
+            out_w = max(1, int(round((src_x1 - src_x0) * scale)))
+            out_h = max(1, int(round((src_y1 - src_y0) * scale)))
+            resample = Image.Resampling.BILINEAR if zoom > 1.8 else Image.Resampling.LANCZOS
+            resized = cropped.resize((out_w, out_h), resample)
+            tk_photo = ImageTk.PhotoImage(resized)
+            c._ref_tk_img = tk_photo  # type: ignore[attr-defined]  # prevent GC
+            draw_x = img_x0 + src_x0 * scale
+            draw_y = img_y0 + src_y0 * scale
+            c.create_image(draw_x, draw_y, anchor="nw", image=tk_photo)
+            c.create_rectangle(vis_x0, vis_y0, vis_x1, vis_y1, outline="#334155", width=1)
+
+    if not entry.reference_pins:
+        return True
+
+    vis_dw = max(1.0, vis_x1 - vis_x0)
+    vis_dh = max(1.0, vis_y1 - vis_y0)
+    r_base = max(4, min(9, int(min(vis_dw, vis_dh) * 0.032)))
+    show_all_badges = (zoom > 1.05) or (vis_dw >= 260 and vis_dh >= 135)
+    badge_fs = 9 if (zoom >= 1.5 and vis_dw >= 360) else (8 if vis_dw >= 420 else 7)
+    placed_boxes: list[tuple[int, int, int, int]] = []
+
+    def _overlaps_any(box: tuple[int, int, int, int]) -> bool:
+        bx0, by0, bx1, by1 = box
+        for ax0, ay0, ax1, ay1 in placed_boxes:
+            if bx0 < ax1 + 2 and ax0 < bx1 + 2 and by0 < ay1 + 2 and ay0 < by1 + 2:
+                return True
+        return False
+
+    # Draw unselected pins first, then selected pin on top so active callout always wins placement
+    ordered_pins = sorted(
+        entry.reference_pins.items(),
+        key=lambda kv: (1 if kv[0] == selected_pin else 0),
+    )
+
+    # First pass: draw all visible pin dots & base hit rects
+    pin_centers: dict[str, tuple[int, int, int, str]] = {}
+    for pid, (nx, ny) in ordered_pins:
+        px = int(round(img_x0 + nx * full_w))
+        py = int(round(img_y0 + ny * full_h))
+        if not (vp_x0 + 2 <= px <= vp_x1 - 2 and vp_y0 + 2 <= py <= vp_y1 - 2):
+            continue
+        pinfo = pin_map.get(pid)
+        ptype = pinfo.pin_type if pinfo else "power"
+        bg, _fg = PIN_TYPE_COLORS.get(ptype, ("#ef4444", "#ffffff"))
+        is_sel = (pid == selected_pin)
+        r = (r_base + 2) if is_sel else r_base
+        out_c = "#facc15" if is_sel else "#ffffff"
+        c.create_oval(px - r, py - r, px + r, py + r, fill=bg, outline=out_c, width=3 if is_sel else 1.5)
+        hit_rects[pid] = (px - r - 4, py - r - 4, px + r + 4, py + r + 4)
+        pin_centers[pid] = (px, py, r, bg)
+
+    # Second pass: place non-overlapping pill badges (selected pin prioritized first!)
+    badge_order = sorted(
+        pin_centers.keys(),
+        key=lambda pid: (0 if pid == selected_pin else 1),
+    )
+    for pid in badge_order:
+        is_sel = (pid == selected_pin)
+        if not is_sel and not show_all_badges:
+            continue
+        px, py, r, bg = pin_centers[pid]
+        pinfo = pin_map.get(pid)
+        # Concise badge text: pin_id + nominal voltage/role
+        if pinfo and "->" in pinfo.name:
+            short_v = pinfo.name.split("->")[0].strip()
+            lbl = f"{pid} ({short_v})" if short_v not in pid else pid
+        else:
+            lbl = pid
+        if vis_dw < 360 and zoom <= 1.2:
+            lbl = pid
+
+        fs = badge_fs + (1 if is_sel else 0)
+        est_w = max(34, int(len(lbl) * max(4.8, fs * 0.72)) + 10)
+        est_h = fs + 7
+
+        # Candidate anchor placements around (px, py): Right, Left, Above, Below
+        candidates = [
+            (px + r + 5, py - est_h // 2),
+            (px - r - 5 - est_w, py - est_h // 2),
+            (px - est_w // 2, py - r - 4 - est_h),
+            (px - est_w // 2, py + r + 4),
+        ]
+        # Prefer Left when dot is on right third of viewport so labels stay inside bounds
+        if px > vp_x0 + vp_w * 0.64:
+            candidates = [candidates[1], candidates[0], candidates[2], candidates[3]]
+
+        chosen_box: tuple[int, int, int, int] | None = None
+        for cx0, cy0 in candidates:
+            cx0 = max(vp_x0 + 2, min(vp_x1 - 2 - est_w, cx0))
+            cy0 = max(vp_y0 + 2, min(vp_y1 - 2 - est_h, cy0))
+            box = (cx0, cy0, cx0 + est_w, cy0 + est_h)
+            if not _overlaps_any(box):
+                chosen_box = box
+                break
+
+        if chosen_box is None:
+            continue  # Skip overlapping secondary badge rather than colliding!
+
+        bx0, by0, bx1, by1 = chosen_box
+        placed_boxes.append(chosen_box)
+        c.create_rectangle(
+            bx0, by0, bx1, by1,
+            fill="#0f172a",
+            outline="#facc15" if is_sel else bg,
+            width=2 if is_sel else 1,
+        )
+        c.create_text(
+            (bx0 + bx1) // 2,
+            (by0 + by1) // 2,
+            text=lbl,
+            font=("Consolas", fs, "bold"),
+            fill="#facc15" if is_sel else "#f8fafc",
+        )
+        # Expand clickable hit box to include badge
+        hx0, hy0, hx1, hy1 = hit_rects[pid]
+        hit_rects[pid] = (min(hx0, bx0), min(hy0, by0), max(hx1, bx1), max(hy1, by1))
+
+    return True
 
 
 def _draw_soic8(
@@ -749,6 +1008,13 @@ def open_ic_popout_window(
 
     canvas_wrap = ttk.Frame(v_paned)
     v_paned.add(canvas_wrap, weight=3)
+
+    # Compact Zoom & Pan toolbar for inspecting pins/capacitors closely in Pop-Out view
+    zoom_bar = ttk.Frame(canvas_wrap)
+    zoom_bar.pack(fill="x", pady=(0, 3))
+    zoom_state: dict[str, float] = {"zoom": 1.0, "pan_x": 0.0, "pan_y": 0.0}
+    zoom_lbl_var = tk.StringVar(value="100%")
+
     canvas = tk.Canvas(
         canvas_wrap,
         width=1,
@@ -760,9 +1026,64 @@ def open_ic_popout_window(
     canvas.pack(fill="both", expand=True, pady=(0, 4))
 
     selected_state = {"pin": entry.pins[0].pin if entry.pins else "", "rects": {}}
+    drag_state: dict[str, object] = {"down": False, "moved": False, "x": 0, "y": 0}
 
     def _redraw(_e=None):
-        selected_state["rects"] = draw_ic_package_diagram(canvas, entry, selected_pin=selected_state["pin"])
+        zoom_lbl_var.set(f"{int(round(zoom_state['zoom'] * 100))}%")
+        selected_state["rects"] = draw_ic_package_diagram(
+            canvas,
+            entry,
+            selected_pin=selected_state["pin"],
+            zoom=zoom_state["zoom"],
+            pan_x=zoom_state["pan_x"],
+            pan_y=zoom_state["pan_y"],
+        )
+
+    def _apply_zoom(factor: float, anchor_x: float | None = None, anchor_y: float | None = None) -> None:
+        old_z = zoom_state["zoom"]
+        new_z = max(1.0, min(8.0, old_z * factor))
+        if abs(new_z - old_z) < 1e-4:
+            return
+        if new_z <= 1.01:
+            zoom_state["zoom"] = 1.0
+            zoom_state["pan_x"] = 0.0
+            zoom_state["pan_y"] = 0.0
+        else:
+            ratio = new_z / old_z
+            cw = max(180, canvas.winfo_width())
+            ch = max(140, canvas.winfo_height())
+            cx = cw / 2.0
+            cy = ch / 2.0
+            ax = cx if anchor_x is None else anchor_x
+            ay = cy if anchor_y is None else anchor_y
+            zoom_state["pan_x"] = (ax - cx) * (1.0 - ratio) + zoom_state["pan_x"] * ratio
+            zoom_state["pan_y"] = (ay - cy) * (1.0 - ratio) + zoom_state["pan_y"] * ratio
+            zoom_state["zoom"] = new_z
+        _redraw()
+
+    def _zoom_in(_e=None) -> None:
+        _apply_zoom(1.25)
+
+    def _zoom_out(_e=None) -> None:
+        _apply_zoom(1.0 / 1.25)
+
+    def _zoom_fit(_e=None) -> None:
+        zoom_state["zoom"] = 1.0
+        zoom_state["pan_x"] = 0.0
+        zoom_state["pan_y"] = 0.0
+        _redraw()
+
+    ttk.Label(zoom_bar, text="Zoom:", font=("Segoe UI", 8, "bold")).pack(side="left")
+    ttk.Button(zoom_bar, text="−", width=3, command=_zoom_out).pack(side="left", padx=(4, 2))
+    ttk.Label(zoom_bar, textvariable=zoom_lbl_var, width=5, anchor="center", font=("Consolas", 8, "bold")).pack(side="left")
+    ttk.Button(zoom_bar, text="+", width=3, command=_zoom_in).pack(side="left", padx=(2, 4))
+    ttk.Button(zoom_bar, text="Fit", width=4, command=_zoom_fit).pack(side="left")
+    ttk.Label(
+        zoom_bar,
+        text="Scroll to zoom · Drag to pan · Click pin to highlight",
+        foreground="#64748b",
+        font=("Segoe UI", 8),
+    ).pack(side="right")
 
     canvas.bind("<Configure>", _redraw)
 
@@ -818,7 +1139,34 @@ def open_ic_popout_window(
                 selected_state["pin"] = entry.pins[idx].pin
                 _redraw()
 
-    def _on_canvas_click(event):
+    def _on_canvas_press(event):
+        drag_state["down"] = True
+        drag_state["moved"] = False
+        drag_state["x"] = event.x
+        drag_state["y"] = event.y
+
+    def _on_canvas_drag(event):
+        if not drag_state["down"] or zoom_state["zoom"] <= 1.01:
+            return
+        dx = event.x - int(drag_state["x"])
+        dy = event.y - int(drag_state["y"])
+        if not drag_state["moved"] and (abs(dx) >= 4 or abs(dy) >= 4):
+            drag_state["moved"] = True
+            canvas.configure(cursor="fleur")
+        if drag_state["moved"]:
+            drag_state["x"] = event.x
+            drag_state["y"] = event.y
+            zoom_state["pan_x"] += dx
+            zoom_state["pan_y"] += dy
+            _redraw()
+
+    def _on_canvas_release(event):
+        was_drag = bool(drag_state["moved"])
+        drag_state["down"] = False
+        drag_state["moved"] = False
+        canvas.configure(cursor="")
+        if was_drag:
+            return
         for pid, (x0, y0, x1, y1) in selected_state["rects"].items():
             if x0 <= event.x <= x1 and y0 <= event.y <= y1:
                 selected_state["pin"] = pid
@@ -829,10 +1177,30 @@ def open_ic_popout_window(
                 _redraw()
                 return
 
+    def _on_canvas_wheel(event):
+        delta = getattr(event, "delta", 0)
+        if delta > 0:
+            _apply_zoom(1.20, anchor_x=float(event.x), anchor_y=float(event.y))
+        elif delta < 0:
+            _apply_zoom(1.0 / 1.20, anchor_x=float(event.x), anchor_y=float(event.y))
+
     tree.bind("<<TreeviewSelect>>", _on_sel)
-    canvas.bind("<Button-1>", _on_canvas_click)
+    canvas.bind("<ButtonPress-1>", _on_canvas_press)
+    canvas.bind("<B1-Motion>", _on_canvas_drag)
+    canvas.bind("<ButtonRelease-1>", _on_canvas_release)
+    canvas.bind("<MouseWheel>", _on_canvas_wheel)
+    win.bind("<KeyPress-plus>", _zoom_in)
+    win.bind("<KeyPress-equal>", _zoom_in)
+    win.bind("<KeyPress-minus>", _zoom_out)
+    win.bind("<KeyPress-0>", _zoom_fit)
     win.bind("<Escape>", lambda _e: win.destroy())
     win.after(40, _redraw)
+
+    # Expose zoom controls for programmatic inspection/testing
+    win.zoom_state = zoom_state  # type: ignore[attr-defined]
+    win.zoom_in = _zoom_in  # type: ignore[attr-defined]
+    win.zoom_out = _zoom_out  # type: ignore[attr-defined]
+    win.zoom_fit = _zoom_fit  # type: ignore[attr-defined]
 
     _POPOUT_WINDOWS[entry.ic_id] = win
     return win

@@ -27,4 +27,8 @@ All bundled board photographs in this directory are released under CC0 1.0 Unive
    - License : Public Domain (PD-self)
    - Notes   : Resized to 2200px wide for bench readability.
 
+5. ic_da9081_rt5127.jpg (PS5 SSD PMIC — Dialog DA9081 / Richtek RT5127 Macro Reference)
+   - Source  : Project contributor / bench reference macro photo (RT5127 area on PS5 motherboard)
+   - Notes   : Interactive test-point overlay coordinates mapped to bare copper test pads & 2R2 input resistor (cross-referenced from community SSD PMIC rail map).
+
 Note: No CC0 / Public Domain motherboard photos exist on Wikimedia Commons for Xbox Series S, Xbox Series X, Xbox One S, or PS5 EDM-020..VSM-010 yet. Use "Attach Board Photo..." inside the Power Rails & Board Map tab to attach your own bench photos locally (%LOCALAPPDATA%).
