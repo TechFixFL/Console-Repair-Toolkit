@@ -551,15 +551,16 @@ def get_builtin_ics() -> list[IcReferenceEntry]:
         IcReferenceEntry(
             ic_id="switch_max17050",
             part_number="MAX17050",
-            title="Maxim ModelGauge m3 Battery Fuel Gauge IC (All Switch Models)",
+            title="Maxim / ADI ModelGauge m3 Battery Fuel Gauge IC (Switch 1 & Switch 2 BEE-001)",
             platform="Switch",
             category="Power / Fuel Gauge",
             package="WLP-9 (Tiny 3x3 Glass BGA) / TDFN",
             diagram_kind="pmic_block",
             pin_count=9,
             summary=(
-                "Tiny glass-package battery fuel gauge positioned near the battery connector. Measures battery voltage "
-                "and current across a low-ohm shunt resistor and reports battery % to Horizon OS over I2C."
+                "Tiny glass-package battery fuel gauge used on BOTH original Switch (HAC/HDH/HEG) and Switch 2 "
+                "(BEE-CPU-01) near the battery connector. Measures battery voltage and current across a low-ohm "
+                "shunt resistor and reports battery % to Horizon OS over I2C."
             ),
             power_rails=[
                 "VBAT / BATT: Battery positive (3.2–4.2V)",
@@ -610,6 +611,214 @@ def get_builtin_ics() -> list[IcReferenceEntry]:
                 IcPinEntry("VDD_3V3", "3.3V Wi-Fi Power Caps", "power", "0.32–0.60 V (Diode)", "DIOD", 0.32, 0.60, "Shorted cap around RF shield = failed Wi-Fi IC"),
                 IcPinEntry("VIO_1V8", "1.8V Digital I/O Rail", "power", "0.28–0.55 V (Diode)", "DIOD", 0.28, 0.55, "Check for short to GND"),
                 IcPinEntry("SDIO_BT", "Wi-Fi SDIO / BT UART Bus", "data", "Internal BGA (Reflow/Replace)", "DIOD", None, None, "Cracked BGA balls trigger Orange Screen / 2107-0445"),
+                IcPinEntry("GND", "RF Shield / Ground Plane", "gnd", "<= 0.025 V (GND)", "DIOD", 0.0, 0.025, "Shield ground"),
+            ],
+        ),
+        IcReferenceEntry(
+            ic_id="switch2_cp10359at",
+            part_number="CP10359AT",
+            title="Infineon Dual USB-C PD Controller & Charging Manager (Switch 2 BEE-CPU-01)",
+            platform="Switch",
+            category="Power / USB-C PD (Switch 2)",
+            package="Fine-Pitch BGA (Side B, Switch 2 BEE-CPU-01)",
+            diagram_kind="pmic_block",
+            pin_count=0,
+            summary=(
+                "Primary Infineon USB Type-C Power Delivery (15V / 20V 60W PD) controller and dock DisplayPort "
+                "Alt-Mode handshake manager on Nintendo Switch 2 (BEE-CPU-01). Replaces the legacy M92T36 + P13USB "
+                "handshake role and works with TI TPS2121 (dual-port power mux) and Analog Devices MAX77986 charger."
+            ),
+            power_rails=[
+                "VBUS_TOP / VBUS_BOT: 5V / 15V / 20V USB-C PD inputs (via TPS2121 dual-input power mux & eFuse)",
+                "VDD_3V3 / LDO: Internal 3.3V & 1.8V logic/I2C rails",
+                "CC1 / CC2 (Top & Bottom Ports): USB-PD negotiation lines",
+            ],
+            common_faults=[
+                "Completely Dead Switch 2 (0.00A on BOTH Top & Bottom USB-C Ports): #1 failure suspect is a fried/shorted CP10359AT (check surrounding MLCCs & thermal marks).",
+                "Stuck at 5V / Refuses 15V or 20V PD: Check CC1/CC2 diode drops on both ports, test official NGN-01 60W adapter, and inspect CP10359AT.",
+                "Docked No Video (Charges Fine Handheld): Verify official NGN-01 20V PD profile and Bottom USB-C TX/RX/SBU pins before replacing CP10359AT.",
+                "BGA Rework Note: Requires fine-pitch BGA preheating & CP10359AT stencil reballing; scarce public datasheet — compare diode readings to donor/good board.",
+            ],
+            replacements="Infineon CP10359AT (Switch 2 BEE-CPU-01 donor or microsoldering supplier part; no legacy M92T36 compatibility).",
+            datasheet_url="https://www.google.com/search?q=CP10359AT+Nintendo+Switch+2+repair",
+            pins=[
+                IcPinEntry("VBUS_MUX", "VBUS Input (TPS2121 / Port Feed)", "power", "0.40–0.62 V (Diode)", "DIOD", 0.40, 0.62, "Verify no short on Top or Bottom USB-C VBUS paths"),
+                IcPinEntry("VDD_3V3", "3.3V Controller Supply Caps", "power", "0.32–0.62 V (Diode)", "DIOD", 0.32, 0.62, "Dead short (<0.02V) = shorted CP10359AT or 3.3V rail"),
+                IcPinEntry("CC_LINES", "CC1 / CC2 (PD Negotiation)", "ctrl", "0.42–0.62 V (Diode)", "DIOD", 0.42, 0.62, "Compare Top vs Bottom port CC symmetry on 24-pin breakout"),
+                IcPinEntry("SBU_DP", "Bottom Port SBU / DP Alt-Mode", "data", "0.48–0.74 V (Diode)", "DIOD", 0.48, 0.74, "Bottom port only — open/short blocks Switch 2 dock TV output"),
+                IcPinEntry("I2C_CTRL", "1.8V I2C / IRQ to SoC & MAX77986", "ctrl", "0.28–0.58 V (Diode)", "DIOD", 0.28, 0.58, "I2C fault triggers 2101-xxxx error or 5V-only stuck state"),
+            ],
+        ),
+        IcReferenceEntry(
+            ic_id="switch2_max77986",
+            part_number="MAX77986",
+            title="Analog Devices Single-Cell Li+ Battery Charger IC (Switch 2 BEE-CPU-01)",
+            platform="Switch",
+            category="Power / Charger (Switch 2)",
+            package="WLP / BGA (Switch 2 BEE-CPU-01)",
+            diagram_kind="pmic_block",
+            pin_count=0,
+            summary=(
+                "Analog Devices high-current single-cell Li-ion/LiPo buck battery charger & system power-path manager "
+                "used on Nintendo Switch 2 (BEE-CPU-01), replacing the Switch 1 BQ24193. Converts negotiated USB-C PD "
+                "input into VSYS (feeding MAX77851SAWJ & DA9092 PMICs) and VBAT battery charging current."
+            ),
+            power_rails=[
+                "CHGIN (VBUS): 5V / 15V / 20V input from TPS2121 / CP10359AT",
+                "VSYS (Main System Bus): ~3.8–4.35V output coil feeding MAX77851SAWJ & DA9092",
+                "VBAT: Battery pack positive rail (monitored by MAX17050 fuel gauge)",
+            ],
+            common_faults=[
+                "Negotiates 15V/20V PD but Draws 0.00–0.05A: Check MAX77986 VSYS/VBAT coils, battery voltage, and MAX17050 fuel gauge.",
+                "Stuck at 5V / Shorted Input Caps: Inspect MLCCs directly around MAX77986 CHGIN and VSYS for dead shorts to GND.",
+                "Console Runs on Charger Only (Never Charges Battery): Check MAX77986 BATFET path, battery connector, and MAX17050 sense shunt.",
+            ],
+            replacements="Analog Devices MAX77986 (verify exact Nintendo Switch 2 OTP/suffix variant from donor or specialist parts vendor).",
+            datasheet_url="https://www.google.com/search?q=MAX77986+Nintendo+Switch+2+charger+IC",
+            pins=[
+                IcPinEntry("CHGIN", "VBUS Charger Input Caps", "power", "0.40–0.62 V (Diode)", "DIOD", 0.40, 0.62, "Check for short to GND after USB-C surge"),
+                IcPinEntry("VSYS", "Main System Bus (Inductor Output)", "power", "0.28–0.55 V (Diode)", "DIOD", 0.28, 0.55, "Main power bus feeding MAX77851SAWJ & DA9092"),
+                IcPinEntry("VBAT", "Battery Charge Terminal (+)", "power", "0.30–0.58 V (Diode)", "DIOD", 0.30, 0.58, "Verify >3.5V on battery pack before blaming charger"),
+                IcPinEntry("I2C", "1.8V I2C Control Bus", "ctrl", "0.28–0.58 V (Diode)", "DIOD", 0.28, 0.58, "Configures fast-charge current & OTG/PD modes"),
+                IcPinEntry("GND", "Power Ground", "gnd", "<= 0.025 V (GND)", "DIOD", 0.0, 0.025, "Ground reference"),
+            ],
+        ),
+        IcReferenceEntry(
+            ic_id="switch2_max77851",
+            part_number="MAX77851SAWJ",
+            title="Analog Devices Main PMIC (Switch 2 BEE-CPU-01)",
+            platform="Switch",
+            category="Power / PMIC (Switch 2)",
+            package="Fine-Pitch BGA (Switch 2 BEE-CPU-01)",
+            diagram_kind="pmic_block",
+            pin_count=0,
+            summary=(
+                "Nintendo-customized Analog Devices / Maxim Main Power Management IC (MAX77851SAWJ) on Switch 2 "
+                "(BEE-CPU-01), replacing MAX77620. Distributes global 3.3V, 1.8V, LPDDR5, UFS 3.1, and NVIDIA "
+                "GMLX30-A1 (T239) core power rails in tandem with secondary PMIC Renesas DA9092."
+            ),
+            power_rails=[
+                "VSYS Input: ~3.8–4.35V from MAX77986 charger",
+                "3.3V & 1.8V Global System Buck/LDO Rails",
+                "LPDDR5 / UFS 3.1 / GMLX30-A1 (T239) SoC Core Rails (low unpowered impedance on core is normal)",
+            ],
+            common_faults=[
+                "15V @ 0.20–0.45A Cycling / Dropping to 0A: PMIC over-current protection tripping from a shorted secondary rail or failed MAX77851SAWJ.",
+                "Shorted 3.3V or 1.8V Buck Coil: Isolate downstream loads (MT3681 Wi-Fi, ALC5658 audio, CP10359AT, UFS) before pulling MAX77851SAWJ.",
+                "Custom OTP Variant: Must be replaced with Nintendo Switch 2 MAX77851SAWJ (blank generic chips will NOT sequence properly).",
+            ],
+            replacements="Analog Devices MAX77851SAWJ (Nintendo Switch 2 BEE-CPU-01 OTP variant; reball with Switch 2 BGA stencil).",
+            datasheet_url="https://www.google.com/search?q=MAX77851SAWJ+Nintendo+Switch+2+PMIC",
+            pins=[
+                IcPinEntry("VSYS_IN", "VSYS Main Input (From MAX77986)", "power", "0.28–0.55 V (Diode)", "DIOD", 0.28, 0.55, "Check decoupling caps for VSYS short"),
+                IcPinEntry("SYS_3V3", "3.3V System Buck Rail", "power", "0.30–0.60 V (Diode)", "DIOD", 0.30, 0.60, "Feeds CP10359AT, MT3681 Wi-Fi, peripherals"),
+                IcPinEntry("SYS_1V8", "1.8V System / I/O Rail", "power", "0.26–0.55 V (Diode)", "DIOD", 0.26, 0.55, "Feeds GMLX30-A1 I/O, UFS, audio, I2C pull-ups"),
+                IcPinEntry("LPDDR5", "LPDDR5 Memory Power Rail", "power", "0.06–0.32 V (Diode)", "DIOD", 0.05, 0.35, "Dead short (<0.015V) = shorted RAM or SoC"),
+                IcPinEntry("SOC_CORE", "GMLX30-A1 (T239) Core Coils", "power", "0.015–0.12 V (Low Z normal)", "DIOD", 0.01, 0.15, "Very low resistance/diode drop is normal on T239 core"),
+            ],
+        ),
+        IcReferenceEntry(
+            ic_id="switch2_da9092",
+            part_number="DA9092",
+            title="Renesas Secondary / Companion PMIC (Switch 2 BEE-CPU-01)",
+            platform="Switch",
+            category="Power / PMIC (Switch 2)",
+            package="Fine-Pitch BGA (Switch 2 BEE-CPU-01)",
+            diagram_kind="pmic_block",
+            pin_count=0,
+            summary=(
+                "Renesas DA9092 companion Power Management IC on Nintendo Switch 2 (BEE-CPU-01). Works alongside "
+                "MAX77851SAWJ and MAX77801 buck-boost to supply auxiliary SoC, memory, and peripheral rails."
+            ),
+            power_rails=[
+                "VSYS Input: ~3.8–4.35V from MAX77986",
+                "Auxiliary Buck / LDO Outputs (SoC / Display / Storage support rails)",
+            ],
+            common_faults=[
+                "Boot Protection Loop (0.20–0.45A -> 0A): Check DA9092 output inductors & caps for shorts to ground.",
+                "Missing Secondary Rail After Drop / Liquid: Inspect DA9092 BGA perimeter for corrosion or cracked solder balls.",
+            ],
+            replacements="Renesas DA9092 (Switch 2 BEE-CPU-01 exact variant; reball using Switch 2 CP10359AT/DA9092/MAX77851S stencil).",
+            datasheet_url="https://www.google.com/search?q=DA9092+Nintendo+Switch+2+PMIC",
+            pins=[
+                IcPinEntry("VSYS_IN", "VSYS Supply Input", "power", "0.28–0.55 V (Diode)", "DIOD", 0.28, 0.55, "Shared system bus from MAX77986"),
+                IcPinEntry("BUCK_OUT", "Secondary Buck Inductors", "power", "0.05–0.45 V (Diode)", "DIOD", 0.04, 0.50, "Check all surrounding coils for dead 0.000V shorts"),
+                IcPinEntry("LDO_OUT", "Auxiliary LDO Rails", "power", "0.25–0.60 V (Diode)", "DIOD", 0.25, 0.60, "Check surrounding decoupling caps for shorts"),
+                IcPinEntry("I2C_EN", "PMIC Control / Enable Bus", "ctrl", "0.28–0.58 V (Diode)", "DIOD", 0.28, 0.58, "Sequenced with MAX77851SAWJ"),
+            ],
+        ),
+        IcReferenceEntry(
+            ic_id="switch2_max77801",
+            part_number="MAX77801EWP+",
+            title="ADI / Maxim Buck-Boost Regulator (+7780 1EWP — Switch 2 BEE-CPU-01 / OLED)",
+            platform="Switch",
+            category="Power / Buck-Boost (Switch 2)",
+            package="WLP-20 (2.13 × 1.83 mm, Marked '+7780 1EWP', Pin A1 = Top-Left Triangle)",
+            diagram_kind="pmic_block",
+            pin_count=20,
+            summary=(
+                "Analog Devices / Maxim MAX77801EWP+ (laser-marked '+7780 / 1EWP') high-efficiency 2A Boost / 3A "
+                "Buck-Boost DC-DC converter on Nintendo Switch 2 (BEE-CPU-01) and Switch OLED. Converts single-cell "
+                "Li-ion VSYS (2.3V–5.5V) into a regulated I2C-programmable rail (2.60V–4.1875V; typically ~3.3V–3.4V). "
+                "Pin A1 (VSYS analog bypass) sits at the top-left yellow triangle marker."
+            ),
+            power_rails=[
+                "VIN / VSYS (Center Cap & Top-Left A1 Cap): ~3.7V–4.35V DC (Diode ~0.28–0.55V unpowered)",
+                "VOUT (Bottom-Left 2x Parallel Caps): ~3.3V–3.4V typical (I2C 2.60–4.19V; Diode ~0.30–0.55V)",
+                "LX1 / LX2 (Bottom-Right Inductor): Switching nodes (Diode ~0.25–0.60V to GND; coil <1Ω end-to-end)",
+                "VIO / EN / POK (Top-Right Small Component): ~1.8V logic/enable (Diode ~0.28–0.65V)",
+            ],
+            common_faults=[
+                "Shorted VOUT Caps or LX1/LX2 Inductor (<0.020V / <10 Ω to GND): Common internal switching FET short inside MAX77801EWP+ — inject <=1.0V / 1.5A on VOUT with IPA/thermal camera to confirm before lifting WLP-20.",
+                "Shorted VIN / VSYS Cap: Shared across MAX77986, MAX77851SAWJ, and DA9092 — isolate shorted MLCC or IC before pulling MAX77801.",
+                "VSYS Present but VOUT = 0V: Check VIO/EN (~1.8V) at top-right component and verify no output short.",
+            ],
+            replacements="Analog Devices / Maxim MAX77801EWP+T (pre-balled WLP-20; align Pin A1 '+' mark with yellow PCB triangle).",
+            datasheet_url="https://www.analog.com/en/products/max77801.html",
+            pins=[
+                IcPinEntry("VOUT", "VOUT -> ~3.3V–3.4V (2x Left Caps)", "power", "Diode ~0.30–0.55V | DC ~3.3–3.4V", "DIOD", 0.30, 0.55, "Left (+) pad of the 2 large bottom-left output caps; <0.02V = dead short on VOUT or MAX77801"),
+                IcPinEntry("VIN_VSYS", "VIN / VSYS -> 3.7–4.35V (Center Cap)", "power", "Diode ~0.28–0.55V | DC ~3.7–4.35V", "DIOD", 0.28, 0.55, "Center cap above inductor — verify which end beeps to GND first, then probe non-GND (+) pad"),
+                IcPinEntry("A1_VSYS", "A1 VSYS Analog Bypass (Top-Left 1µF)", "power", "Diode ~0.28–0.55V | DC ~3.7–4.35V", "DIOD", 0.28, 0.55, "Bottom (+) pad of small cap directly above yellow A1 triangle (top pad is GND)"),
+                IcPinEntry("LX_COIL", "LX1 / LX2 Switching Inductor", "data", "Diode ~0.25–0.60V to GND (<1Ω coil)", "DIOD", 0.25, 0.60, "Bottom-right inductor pad; dead short to GND (0.000V) strongly points to shorted internal FET in MAX77801"),
+                IcPinEntry("VIO_EN", "VIO / EN / POK (~1.8V Control)", "ctrl", "Diode ~0.28–0.65V | DC ~1.8V", "DIOD", 0.28, 0.65, "Bottom (+) pad of top-right small component (top pad is GND); check ~1.8V when console is enabled"),
+            ],
+            reference_image="ic_switch2_max77801.jpg",
+            reference_pins={
+                "VOUT": (0.205, 0.575),
+                "VIN_VSYS": (0.635, 0.562),
+                "A1_VSYS": (0.370, 0.205),
+                "LX_COIL": (0.605, 0.850),
+                "VIO_EN": (0.635, 0.205),
+            },
+        ),
+        IcReferenceEntry(
+            ic_id="switch2_mt3681",
+            part_number="MT3681",
+            title="MediaTek Wi-Fi 6 & Bluetooth Combo IC (Switch 2 BEE-CPU-01)",
+            platform="Switch",
+            category="Wi-Fi / Bluetooth (Switch 2)",
+            package="BGA (Under RF Shield, Switch 2 BEE-CPU-01)",
+            diagram_kind="pmic_block",
+            pin_count=0,
+            summary=(
+                "MediaTek MT3681 Wi-Fi 6 & Bluetooth combo controller used on Nintendo Switch 2 (BEE-CPU-01), "
+                "replacing the Switch 1 CYW4356/BCM4356. Handles wireless networking and Joy-Con 2 / Pro Controller 2 "
+                "Bluetooth pairing."
+            ),
+            power_rails=[
+                "VDD_3V3: 3.3V Wi-Fi / RF supply caps around shield",
+                "VIO_1V8: 1.8V digital I/O rail",
+            ],
+            common_faults=[
+                "Wi-Fi / Bluetooth Fails to Initialize (2107 / 2110 Errors): Check antenna coax seating, 3.3V/1.8V decoupling caps, and MT3681 BGA joints.",
+                "Shorted 3.3V Rail Preventing Boot: A shorted MT3681 pulls down global 3.3V — check caps around RF shield before pulling MAX77851SAWJ.",
+            ],
+            replacements="MediaTek MT3681 (Switch 2 BEE-CPU-01 Wi-Fi/BT IC).",
+            datasheet_url="https://www.google.com/search?q=MT3681+Nintendo+Switch+2+WiFi",
+            pins=[
+                IcPinEntry("VDD_3V3", "3.3V Wi-Fi Supply Caps", "power", "0.30–0.60 V (Diode)", "DIOD", 0.30, 0.60, "Shorted cap around RF shield points to failed MT3681"),
+                IcPinEntry("VIO_1V8", "1.8V Digital I/O Rail", "power", "0.26–0.55 V (Diode)", "DIOD", 0.26, 0.55, "Check for short to GND"),
+                IcPinEntry("RF_ANT", "Wi-Fi / BT Coax Connectors", "data", "Inspect Seating / Continuity", "DIOD", None, None, "Loose coax causes weak range or Joy-Con 2 drops"),
                 IcPinEntry("GND", "RF Shield / Ground Plane", "gnd", "<= 0.025 V (GND)", "DIOD", 0.0, 0.025, "Shield ground"),
             ],
         ),

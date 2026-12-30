@@ -391,7 +391,7 @@ class PS5RepairToolkitApp:
 
         self.main_notebook.add(self.platform_ps5, text="   PlayStation 5   ")
         self.main_notebook.add(self.platform_xbox, text="   Xbox   ")
-        self.main_notebook.add(self.platform_switch, text="   Nintendo Switch   ")
+        self.main_notebook.add(self.platform_switch, text="   Nintendo Switch / 2   ")
         self.main_notebook.add(self.platform_dmm, text="   Bench Diagnostics (DMM)   ")
         self.main_notebook.add(self.platform_ic, text="   IC Reference   ")
 

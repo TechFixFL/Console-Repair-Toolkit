@@ -300,6 +300,71 @@ def get_builtin_templates() -> list[DiagnosticChartTemplate]:
                 TestPointSpec("GND", "Board Ground Reference", "DIOD", "gnd", 0.0, 0.025, "", "", "Poor ground probe contact"),
             ],
         ),
+        DiagnosticChartTemplate(
+            template_id="switch2_usbc24_diode",
+            name="Switch 2 (BEE-001) — USB-C 24-Pin Breakout (Top & Bottom Ports, Diode)",
+            platform="Switch",
+            default_mode="DIOD",
+            visual_type="rails",
+            probe_instructions=(
+                "Switch 2 UNPOWERED & battery UNPLUGGED. Insert a 24-pin USB-C breakout into Bottom OR Top port. "
+                "Meter in DIODE mode: RED probe on Ground, BLACK probe on pin. Note: Bottom port carries Dock DP Alt-Mode video; "
+                "Top port is charging + USB data only (no TV video out). Compare both ports for anomalies."
+            ),
+            points=[
+                TestPointSpec("A1", "GND (Side A)", "DIOD", "gnd", 0.0, 0.025, "", "", "Lifted USB-C ground leg (A1)"),
+                TestPointSpec("A2", "TX1+ (SuperSpeed / Bottom Dock DP)", "DIOD", "range", 0.30, 0.58, "TX1", "Shorted ESD/filter or CP10359AT/SoC path", "Open hidden-row leg or EMI choke (Bottom: no dock video)"),
+                TestPointSpec("A3", "TX1- (SuperSpeed / Bottom Dock DP)", "DIOD", "range", 0.30, 0.58, "TX1", "Shorted ESD/filter or CP10359AT/SoC path", "Open hidden-row leg or EMI choke (Bottom: no dock video)"),
+                TestPointSpec("A4", "VBUS (+5V / 15V / 20V USB-PD)", "DIOD", "range", 0.40, 0.62, "", "Shorted CP10359AT, TPS2121 mux, MAX77986, or TVS/cap", "Blown eFuse/input protection or lifted VBUS leg (A4)"),
+                TestPointSpec("A5", "CC1 (USB-PD Config Channel 1)", "DIOD", "range", 0.42, 0.62, "CC", "Shorted CP10359AT CC1 line (blocks 15V/20V PD)", "Open CC1 trace/pin — port charges on only one side"),
+                TestPointSpec("A6", "D+ (USB 2.0 Data +)", "DIOD", "range", 0.42, 0.80, "USB2", "Shorted ESD diode, bridged USB-C pin, or USB hub/SoC", "Open D+ pin (A6) — no PC USB / accessory detection"),
+                TestPointSpec("A7", "D- (USB 2.0 Data -)", "DIOD", "range", 0.42, 0.80, "USB2", "Shorted ESD diode, bridged USB-C pin, or USB hub/SoC", "Open D- pin (A7) — no PC USB / accessory detection"),
+                TestPointSpec("A8", "SBU1 (Sideband / Bottom Dock AUX)", "DIOD", "range", 0.48, 0.74, "SBU", "Shorted CP10359AT SBU line", "Open SBU1 on Bottom port breaks TV dock handshake (Top port: may be OL)"),
+                TestPointSpec("A9", "VBUS (+5V / 15V / 20V USB-PD)", "DIOD", "range", 0.40, 0.62, "", "Shorted CP10359AT, TPS2121 mux, MAX77986, or TVS/cap", "Blown eFuse/input protection or lifted VBUS leg (A9)"),
+                TestPointSpec("A10", "RX2- (SuperSpeed / Bottom Dock DP)", "DIOD", "range", 0.30, 0.58, "RX2", "Shorted ESD/filter or CP10359AT/SoC path", "Open hidden-row leg or EMI choke (Bottom: no dock video)"),
+                TestPointSpec("A11", "RX2+ (SuperSpeed / Bottom Dock DP)", "DIOD", "range", 0.30, 0.58, "RX2", "Shorted ESD/filter or CP10359AT/SoC path", "Open hidden-row leg or EMI choke (Bottom: no dock video)"),
+                TestPointSpec("A12", "GND (Side A)", "DIOD", "gnd", 0.0, 0.025, "", "", "Lifted USB-C ground leg (A12)"),
+                TestPointSpec("B1", "GND (Side B)", "DIOD", "gnd", 0.0, 0.025, "", "", "Lifted USB-C ground leg (B1)"),
+                TestPointSpec("B2", "TX2+ (SuperSpeed / Bottom Dock DP)", "DIOD", "range", 0.30, 0.58, "TX2", "Shorted ESD/filter or CP10359AT/SoC path", "Open hidden-row leg or EMI choke (Bottom: no dock video)"),
+                TestPointSpec("B3", "TX2- (SuperSpeed / Bottom Dock DP)", "DIOD", "range", 0.30, 0.58, "TX2", "Shorted ESD/filter or CP10359AT/SoC path", "Open hidden-row leg or EMI choke (Bottom: no dock video)"),
+                TestPointSpec("B4", "VBUS (+5V / 15V / 20V USB-PD)", "DIOD", "range", 0.40, 0.62, "", "Shorted CP10359AT, TPS2121 mux, MAX77986, or TVS/cap", "Blown eFuse/input protection or lifted VBUS leg (B4)"),
+                TestPointSpec("B5", "CC2 (USB-PD Config Channel 2)", "DIOD", "range", 0.42, 0.62, "CC", "Shorted CP10359AT CC2 line (blocks 15V/20V PD)", "Open CC2 trace/pin — port charges on only one side"),
+                TestPointSpec("B6", "D+ (USB 2.0 Data +)", "DIOD", "range", 0.42, 0.80, "USB2", "Shorted ESD diode, bridged USB-C pin, or USB hub/SoC", "Open D+ pin (B6) — orientation-dependent USB fault"),
+                TestPointSpec("B7", "D- (USB 2.0 Data -)", "DIOD", "range", 0.42, 0.80, "USB2", "Shorted ESD diode, bridged USB-C pin, or USB hub/SoC", "Open D- pin (B7) — orientation-dependent USB fault"),
+                TestPointSpec("B8", "SBU2 (Sideband / Bottom Dock AUX)", "DIOD", "range", 0.48, 0.74, "SBU", "Shorted CP10359AT SBU line", "Open SBU2 on Bottom port breaks TV dock handshake (Top port: may be OL)"),
+                TestPointSpec("B9", "VBUS (+5V / 15V / 20V USB-PD)", "DIOD", "range", 0.40, 0.62, "", "Shorted CP10359AT, TPS2121 mux, MAX77986, or TVS/cap", "Blown eFuse/input protection or lifted VBUS leg (B9)"),
+                TestPointSpec("B10", "RX1- (SuperSpeed / Bottom Dock DP)", "DIOD", "range", 0.30, 0.58, "RX1", "Shorted ESD/filter or CP10359AT/SoC path", "Open hidden-row leg or EMI choke (Bottom: no dock video)"),
+                TestPointSpec("B11", "RX1+ (SuperSpeed / Bottom Dock DP)", "DIOD", "range", 0.30, 0.58, "RX1", "Shorted ESD/filter or CP10359AT/SoC path", "Open hidden-row leg or EMI choke (Bottom: no dock video)"),
+                TestPointSpec("B12", "GND (Side B)", "DIOD", "gnd", 0.0, 0.025, "", "", "Lifted USB-C ground leg (B12)"),
+            ],
+        ),
+        DiagnosticChartTemplate(
+            template_id="switch2_power_ic_diode",
+            name="Switch 2 (BEE-001) — CP10359AT / MAX77986 / MAX77851 / DA9092 Rails (Diode)",
+            platform="Switch",
+            default_mode="DIOD",
+            visual_type="rails",
+            probe_instructions=(
+                "Switch 2 (BEE-CPU-01) UNPOWERED & battery UNPLUGGED. Meter in DIODE mode: RED probe on Ground shield, "
+                "BLACK probe on decoupling cap / inductor for each rail. Use 'Calibrate From Good Board...' to lock in "
+                "your exact bench meter references."
+            ),
+            points=[
+                TestPointSpec("VBUS_BOT", "Bottom USB-C VBUS Input (Pre-Mux)", "DIOD", "range", 0.40, 0.62, "", "Shorted Bottom port TVS/cap, TPS2121, or CP10359AT", "Open Bottom USB-C VBUS leg or blown eFuse"),
+                TestPointSpec("VBUS_TOP", "Top USB-C VBUS Input (Pre-Mux)", "DIOD", "range", 0.40, 0.62, "", "Shorted Top port TVS/cap, TPS2121, or CP10359AT", "Open Top USB-C VBUS leg or blown eFuse"),
+                TestPointSpec("MUX_VBUS", "TPS2121 Mux Output -> MAX77986 CHGIN", "DIOD", "range", 0.40, 0.62, "", "Shorted MAX77986 CHGIN or input ceramic cap", "Open TPS2121 power mux output"),
+                TestPointSpec("CP_3V3", "CP10359AT 3.3V Supply Cap", "DIOD", "range", 0.32, 0.62, "", "Dead short = fried CP10359AT (#1 Switch 2 dead board fault)", "Open 3.3V feed to CP10359AT"),
+                TestPointSpec("CP_CC", "CP10359AT CC1 / CC2 PD Lines", "DIOD", "range", 0.42, 0.62, "CC", "Shorted CP10359AT CC pin (blocks 15V/20V PD)", "Open CC trace to Top or Bottom port"),
+                TestPointSpec("CHG_VSYS", "MAX77986 VSYS Main System Coil", "DIOD", "range", 0.28, 0.55, "", "Short on VSYS bus (MAX77986, MAX77851SAWJ, DA9092, or MLCC)", "Open MAX77986 main buck inductor"),
+                TestPointSpec("CHG_VBAT", "MAX77986 VBAT / Battery Connector (+)", "DIOD", "range", 0.30, 0.58, "", "Shorted MAX77986 BATFET or cracked MAX17050 fuel gauge", "Open battery connector or sense shunt"),
+                TestPointSpec("PMIC_3V3", "MAX77851SAWJ Global 3.3V Buck Rail", "DIOD", "range", 0.30, 0.60, "", "Short on 3.3V (CP10359AT, MT3681 Wi-Fi, MAX77851SAWJ, or cap)", "Open 3.3V buck inductor"),
+                TestPointSpec("PMIC_1V8", "MAX77851SAWJ Global 1.8V Buck Rail", "DIOD", "range", 0.26, 0.55, "", "Short on 1.8V (SoC I/O, UFS, ALC5658 audio, MT3681, or PMIC)", "Open 1.8V buck inductor"),
+                TestPointSpec("DA9092_OUT", "Renesas DA9092 Secondary PMIC Coils", "DIOD", "range", 0.05, 0.48, "", "Dead short (<0.015V) = shorted DA9092 rail or ceramic cap", "Open DA9092 auxiliary coil"),
+                TestPointSpec("MAX77801_OUT", "MAX77801EWP+ (+7780) VOUT (~3.3V–3.4V Caps)", "DIOD", "range", 0.30, 0.55, "", "Dead short (<0.020V) = shorted MAX77801EWP+ or output cap/load (check LX1/LX2 coil too)", "Open VOUT output cap path"),
+                TestPointSpec("LPDDR5_VDD", "Micron LPDDR5 Memory Power Rail", "DIOD", "range", 0.05, 0.35, "", "Dead short (<0.015V) = shorted LPDDR5 or GMLX30-A1 SoC", "Open LPDDR5 buck coil"),
+                TestPointSpec("MT3681_3V3", "MediaTek MT3681 Wi-Fi 6 / BT 3.3V Cap", "DIOD", "range", 0.30, 0.60, "", "Shorted MT3681 Wi-Fi IC dragging 3.3V rail down", "Open 3.3V feed to Wi-Fi shield"),
+            ],
+        ),
     ]
 
 

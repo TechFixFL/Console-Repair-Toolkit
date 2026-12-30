@@ -683,67 +683,76 @@ HELP_SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "switch_diag",
-        "Switch: Wizard & Codes",
+        "Switch / Switch 2",
         [
-            ("h1", "Nintendo Switch — Fault Wizard, Current-Draw Diagnostics & Error Codes"),
+            ("h1", "Nintendo Switch & Switch 2 (BEE-001) — Fault Wizard, Current-Draw & Error Codes"),
             (
                 "body",
-                "Guided bench triage for Nintendo Switch V1/V2 (HAC-001), Switch Lite (HDH-001), and Switch OLED "
-                "(HEG-001). Combines USB-C ammeter current-draw patterns, solid-color screens, one-click DMM charts, "
+                "Guided bench triage for Nintendo Switch V1/V2 (HAC-001), Switch Lite (HDH-001), Switch OLED "
+                "(HEG-001), and Nintendo Switch 2 (BEE-001 / BEE-CPU-01). Combines USB-C ammeter current-draw "
+                "patterns, dual Top/Bottom USB-C port diagnostics, solid-color screens, one-click DMM charts, "
                 "floating IC pinouts, and offline error code lookup.",
             ),
             ("warn", "Always unplug the USB-C charger AND disconnect the internal battery before Diode-Mode probing!"),
-            ("h2", "Sub-Tab 1 — Fault & Current-Draw Wizard"),
+            ("h2", "Sub-Tab 1 — Fault & Current-Draw Wizard (Switch 1 & Switch 2)"),
             (
                 "item",
-                "Model & Symptom Selector  —  Pick V1/V2, Lite, or OLED and select the USB-C current-draw pattern "
-                "(0.00A dead, 5V 0.42A stuck, 15V 0.00–0.05A, 15V 0.40A black screen, no dock video, Blue/Orange/Purple screen).",
+                "Model & Symptom Selector  —  Pick Switch V1/V2, Lite, OLED, or Switch 2 (BEE-001). The symptom list "
+                "and DMM shortcuts automatically switch between Switch 1 (M92T36/BQ24193/P13USB/MAX77620) and "
+                "Switch 2 (Infineon CP10359AT, TI TPS2121, ADI MAX77986, MAX77851SAWJ, Renesas DA9092, MediaTek MT3681).",
             ),
             (
                 "item",
-                "One-Click DMM & IC Pop-Out Jumps  —  Launch the Switch USB-C 24-Pin Breakout, M92T36/BQ24193/P13USB "
-                "Rails, or OLED eMMC (DAT0/CMD/CLK/RST) chart in Bench Diagnostics, or pop out always-on-top pinouts for "
-                "M92T36, BQ24193, P13USB, MAX77620, MAX17050, and CYW4356.",
+                "Switch 2 Bench Highlights  —  Test BOTH Top & Bottom USB-C ports (Top = charging/data only, Bottom = "
+                "charging + DP Alt-Mode dock video), confirm official NGN-01 (60W / 20V PD) adapter for TV dock mode, "
+                "and remember Switch 2 uses 256 GB UFS 3.1 NAND and requires microSD Express cards for games.",
+            ),
+            (
+                "item",
+                "One-Click DMM & IC Pop-Out Jumps  —  Launch Switch 1 or Switch 2 USB-C 24-Pin Breakout, Power/Charging "
+                "Rails, or OLED eMMC charts in Bench Diagnostics, or pop out always-on-top pinouts for M92T36, BQ24193, "
+                "P13USB, MAX77620, MAX17050, CYW4356, CP10359AT, MAX77986, MAX77851SAWJ, DA9092, MAX77801EWP+ (+7780 photo), and MT3681.",
             ),
             (
                 "item",
                 "Save Checklist (.txt)  —  Exports the selected triage plan named with your active CustomerName_AssetID prefix.",
             ),
-            ("h2", "Sub-Tab 3 — Switch Error Codes & Screens"),
+            ("h2", "Sub-Tab 3 — Switch & Switch 2 Error Codes / Screens"),
             (
                 "item",
-                "Offline Lookup  —  Instant lookup for 2101-0001 (M92T36), 2107-0445 / 2110-1118 (CYW4356 Wi-Fi), "
-                "2002-3580 (eMMC), 2162-0002 (Audio/PMIC), and Blue/Orange/Purple screen faults. Right-click any row "
-                "to Copy, Google Search, or Pop Out the suspect IC.",
+                "Offline Lookup & Generation Filter  —  Filter All / Switch 1 / Switch 2 for 2101-0001 (M92T36 / CP10359AT), "
+                "2107-0445 / 2110-1118 (CYW4356 / MT3681 Wi-Fi), 2002-3580 (eMMC / UFS 3.1), 2162-0002 (Audio/PMIC), "
+                "Switch 2 Dock 20V PD / Dead 0.00A / microSD Express faults, and Switch 1 Blue/Orange/Purple screens.",
             ),
         ],
     ),
     (
         "switch_apx",
-        "Switch: APX / RCM",
+        "Switch: USB / APX",
         [
-            ("h1", "Nintendo Switch — Tegra APX / RCM USB Detector"),
+            ("h1", "Nintendo Switch & Switch 2 — Tegra APX / RCM & USB Detector"),
             (
                 "body",
                 "Live Windows USB PnP detector requiring ZERO extra hardware — just a standard USB-C data cable. "
-                "Instantly confirms whether a black-screen Switch has a healthy Tegra SoC & USB-C data path.",
+                "Instantly confirms whether a black-screen Switch 1 or Switch 2 has a live SoC & working USB-C data path.",
             ),
             ("h2", "What the Detector Checks"),
             (
                 "item",
-                "VID_0955 & PID_7321 (NVIDIA Tegra APX / RCM)  —  Confirms the Tegra SoC is powered, clocking, "
-                "and communicating over USB D+/D-. If the Switch drops straight into APX without a jig (AutoRCM off), "
+                "VID_0955 (NVIDIA Tegra APX / RCM — PID_7321 on Switch 1)  —  Confirms the Tegra SoC is powered, clocking, "
+                "and communicating over USB D+/D-. If a stock Switch 1 drops straight into APX without a jig, "
                 "suspect corrupt/dead eMMC (or loose OLED DAT0 adapter) rather than a dead M92/BQ power chain.",
             ),
             (
                 "item",
-                "VID_057E & PID_2000 (Nintendo Switch Normal OS)  —  Confirms Horizon OS booted normally even if the "
-                "display is black! Focus immediately on backlight IC/boost, LCD/OLED flex connector, or screen.",
+                "VID_057E (Nintendo Switch / Switch 2 Normal OS USB)  —  Confirms Horizon OS booted normally even if the "
+                "display is black! Focus on backlight IC/boost, LCD/OLED flex connector, or screen. On Switch 2 (BEE-001), "
+                "test BOTH Top and Bottom USB-C ports independently to isolate a damaged USB-C receptacle.",
             ),
             (
                 "item",
-                "Not Detected  —  Try flipping the USB-C cable 180° (tests both D+/D- orientations), verify a data-capable "
-                "cable, and run the Switch USB-C 24-Pin Diode Chart to check D+/D- and CC1/CC2.",
+                "Not Detected  —  Flip the USB-C cable 180° (tests both D+/D- orientations), verify a data-capable "
+                "cable, and run the Switch 1 or Switch 2 USB-C 24-Pin Diode Chart to check D+/D- and CC1/CC2.",
             ),
         ],
     ),

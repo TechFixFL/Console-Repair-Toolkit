@@ -1,4 +1,4 @@
-"""Nintendo Switch Main Tab Panel (3 Sub-Tabs: Fault Wizard, Tegra APX/RCM Detector, Error Codes)."""
+"""Nintendo Switch & Switch 2 Main Tab Panel (3 Sub-Tabs: Fault Wizard, Tegra APX/USB Detector, Error Codes)."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from switch_diag_core import (
     SwitchUsbStatus,
     detect_switch_apx_devices,
     format_switch_checklist_report,
+    get_scenarios_for_model,
 )
 
 
@@ -48,22 +49,23 @@ class SwitchSuitePanel:
         self.scenario_var = tk.StringVar(value=SWITCH_FAULT_SCENARIOS[0].title)
         self.current_scenario: SwitchFaultScenario = SWITCH_FAULT_SCENARIOS[0]
 
-        # Sub-tab 2: APX / RCM Detector state
+        # Sub-tab 2: APX / RCM & Switch 2 USB Detector state
         self.apx_monitoring = False
         self._apx_after_id: str | None = None
         self._apx_scanning = False
         self.apx_badge_var = tk.StringVar(value="IDLE — Click 'Scan USB Now' or 'Start Live Monitor'")
         self.apx_detail_var = tk.StringVar(
-            value="Connect a Nintendo Switch via USB-C to test for NVIDIA Tegra RCM / APX (VID_0955 PID_7321) "
-            "or Normal Horizon OS USB (VID_057E PID_2000)."
+            value="Connect a Switch 1 or Switch 2 (BEE-001) via USB-C to test for NVIDIA Tegra APX/RCM (VID_0955) "
+            "or Nintendo Horizon OS USB (VID_057E). On Switch 2, test BOTH Top and Bottom USB-C ports."
         )
 
         # Sub-tab 3: Error Code Lookup state
         self.err_query_var = tk.StringVar()
+        self.err_gen_var = tk.StringVar(value="All")
         self.displayed_errors: list[SwitchErrorCode] = []
 
         self._build_ui()
-        self._on_scenario_changed()
+        self._on_model_changed()
         self._refresh_error_table()
 
     def stop_monitors(self) -> None:
@@ -90,8 +92,8 @@ class SwitchSuitePanel:
         self.tab_errors = ttk.Frame(self.notebook)
 
         self.notebook.add(self.tab_wizard, text="  1. Fault & Current-Draw Wizard  ")
-        self.notebook.add(self.tab_apx, text="  2. Tegra APX / RCM USB Detector  ")
-        self.notebook.add(self.tab_errors, text="  3. Switch Error Codes & Screens  ")
+        self.notebook.add(self.tab_apx, text="  2. Tegra APX / Switch 2 USB Detector  ")
+        self.notebook.add(self.tab_errors, text="  3. Switch / Switch 2 Error Codes  ")
 
         self._build_wizard_tab()
         self._build_apx_tab()
@@ -112,26 +114,26 @@ class SwitchSuitePanel:
 
         r1 = ttk.Frame(top)
         r1.pack(fill="x", pady=(0, 6))
-        ttk.Label(r1, text="Switch Model:", font=("Segoe UI", 9, "bold")).pack(side="left")
+        ttk.Label(r1, text="Console Model:", font=("Segoe UI", 9, "bold")).pack(side="left")
         m_cb = ttk.Combobox(r1, textvariable=self.model_var, values=SWITCH_MODELS, state="readonly", width=26)
         m_cb.pack(side="left", padx=(6, 14))
-        m_cb.bind("<<ComboboxSelected>>", lambda *_: self._on_scenario_changed())
+        m_cb.bind("<<ComboboxSelected>>", lambda *_: self._on_model_changed())
 
         ttk.Label(r1, text="Symptom / Draw:", font=("Segoe UI", 9, "bold")).pack(side="left")
-        s_cb = ttk.Combobox(
+        self.scenario_cb = ttk.Combobox(
             r1,
             textvariable=self.scenario_var,
             values=list(self.scenario_map.keys()),
             state="readonly",
             width=54,
         )
-        s_cb.pack(side="left", fill="x", expand=True, padx=(6, 8))
-        s_cb.bind("<<ComboboxSelected>>", lambda *_: self._on_scenario_changed())
+        self.scenario_cb.pack(side="left", fill="x", expand=True, padx=(6, 8))
+        self.scenario_cb.bind("<<ComboboxSelected>>", lambda *_: self._on_scenario_changed())
 
         self._make_help_button(
             r1,
             "switch_diag",
-            "Nintendo Switch Help: Current-Draw Wizard, Diode Charts & Error Codes",
+            "Nintendo Switch & Switch 2 Help: Current-Draw Wizard, Diode Charts & Error Codes",
         ).pack(side="right")
 
         # Two-column body: Bench Checklist | Quick DMM & IC Launchers
@@ -151,7 +153,7 @@ class SwitchSuitePanel:
         right = ttk.LabelFrame(body, text="3. One-Click Bench Actions", padding=8)
         right.grid(row=0, column=1, sticky="nsew")
 
-        ttk.Label(right, text="Open Switch Chart in DMM Tab:", font=("Segoe UI", 9, "bold")).pack(
+        ttk.Label(right, text="Open Chart in DMM Tab:", font=("Segoe UI", 9, "bold")).pack(
             anchor="w", pady=(0, 4)
         )
         self.btn_open_rec_dmm = tk.Button(
@@ -164,21 +166,8 @@ class SwitchSuitePanel:
         )
         self.btn_open_rec_dmm.pack(fill="x", pady=(0, 6))
 
-        ttk.Button(
-            right,
-            text="USB-C 24-Pin Diode Chart ->",
-            command=lambda: self._on_open_dmm_chart("switch_usbc24_diode"),
-        ).pack(fill="x", pady=2)
-        ttk.Button(
-            right,
-            text="M92T36 / BQ / P13USB Rails ->",
-            command=lambda: self._on_open_dmm_chart("switch_power_ic_diode"),
-        ).pack(fill="x", pady=2)
-        ttk.Button(
-            right,
-            text="OLED eMMC (DAT0/CMD/CLK/RST) ->",
-            command=lambda: self._on_open_dmm_chart("switch_oled_emmc_diode"),
-        ).pack(fill="x", pady=(2, 12))
+        self.dmm_btn_frame = ttk.Frame(right)
+        self.dmm_btn_frame.pack(fill="x", pady=(0, 12))
 
         ttk.Label(right, text="Pop Out Suspect IC Pinout:", font=("Segoe UI", 9, "bold")).pack(
             anchor="w", pady=(0, 4)
@@ -188,6 +177,44 @@ class SwitchSuitePanel:
 
         ttk.Separator(right, orient="horizontal").pack(fill="x", pady=(0, 10))
         ttk.Button(right, text="Export Bench Checklist (.txt)", command=self._export_wizard_txt).pack(fill="x")
+
+    def _on_model_changed(self) -> None:
+        model = self.model_var.get()
+        matching = get_scenarios_for_model(model)
+        titles = [s.title for s in matching]
+        self.scenario_cb.configure(values=titles)
+        if self.scenario_var.get() not in titles and titles:
+            self.scenario_var.set(titles[0])
+        self._rebuild_dmm_quick_buttons(model)
+        self._on_scenario_changed()
+
+    def _rebuild_dmm_quick_buttons(self, model: str) -> None:
+        for w in self.dmm_btn_frame.winfo_children():
+            w.destroy()
+        if "Switch 2" in model:
+            buttons = [
+                ("Switch 2 USB-C 24-Pin Breakout ->", "switch2_usbc24_diode"),
+                ("Switch 2 Power / Charging Rails ->", "switch2_power_ic_diode"),
+                ("Switch 1 USB-C 24-Pin (Ref) ->", "switch_usbc24_diode"),
+            ]
+        else:
+            buttons = [
+                ("USB-C 24-Pin Diode Chart ->", "switch_usbc24_diode"),
+                ("M92T36 / BQ / P13USB Rails ->", "switch_power_ic_diode"),
+                ("OLED eMMC (DAT0/CMD/CLK/RST) ->", "switch_oled_emmc_diode"),
+            ]
+        for lbl, tid in buttons:
+            ttk.Button(
+                self.dmm_btn_frame,
+                text=lbl,
+                command=lambda t=tid: self._on_open_dmm_chart(t),
+            ).pack(fill="x", pady=2)
+        if "Switch 2" in model:
+            ttk.Button(
+                self.dmm_btn_frame,
+                text="MAX77801 (+7780) Photo & Pins ->",
+                command=lambda: self._on_popout_ic("switch2_max77801"),
+            ).pack(fill="x", pady=2)
 
     def _on_scenario_changed(self) -> None:
         sc = self.scenario_map.get(self.scenario_var.get())
@@ -212,6 +239,8 @@ class SwitchSuitePanel:
             lines.append(f"\n[OLED NOTE] {sc.oled_note}")
         if "Lite" in model and sc.lite_note:
             lines.append(f"\n[LITE NOTE] {sc.lite_note}")
+        if "Switch 2" in model and sc.switch2_note:
+            lines.append(f"\n[SWITCH 2 NOTE] {sc.switch2_note}")
 
         self.wizard_box.config(state="normal")
         self.wizard_box.delete("1.0", tk.END)
@@ -228,6 +257,12 @@ class SwitchSuitePanel:
             "switch_max77620": "Pop Out MAX77620 (PMIC)",
             "switch_max17050": "Pop Out MAX17050 (Fuel Gauge)",
             "switch_cyw4356": "Pop Out CYW4356 (Wi-Fi/BT)",
+            "switch2_cp10359at": "Pop Out CP10359AT (Switch 2 PD)",
+            "switch2_max77986": "Pop Out MAX77986 (Switch 2 Chg)",
+            "switch2_max77851": "Pop Out MAX77851SAWJ (Main PMIC)",
+            "switch2_da9092": "Pop Out DA9092 (Sec. PMIC)",
+            "switch2_max77801": "Pop Out MAX77801 (+7780 Photo)",
+            "switch2_mt3681": "Pop Out MT3681 (Switch 2 Wi-Fi 6)",
         }
         for ic_id in sc.ic_ids:
             if "Lite" in model and ic_id == "switch_p13usb":
@@ -268,7 +303,7 @@ class SwitchSuitePanel:
 
         ctrl = ttk.LabelFrame(
             self.tab_apx,
-            text="1. Tegra X1 APX / RCM USB Detection (Standard USB-C Cable — No Extra Hardware Required)",
+            text="1. Tegra APX / RCM & Switch 2 USB Detection (Standard USB-C Cable — No Extra Hardware Required)",
             padding=10,
         )
         ctrl.pack(fill="x", **pad)
@@ -296,14 +331,20 @@ class SwitchSuitePanel:
 
         ttk.Button(
             row,
-            text="Open OLED eMMC Diode Chart in DMM ->",
+            text="OLED eMMC Chart ->",
             command=lambda: self._on_open_dmm_chart("switch_oled_emmc_diode"),
+        ).pack(side="left", padx=(0, 6))
+
+        ttk.Button(
+            row,
+            text="Switch 2 Power Rails ->",
+            command=lambda: self._on_open_dmm_chart("switch2_power_ic_diode"),
         ).pack(side="left")
 
         self._make_help_button(
             row,
             "switch_apx",
-            "Tegra APX / RCM USB Detector Help",
+            "Tegra APX / RCM & Switch 2 USB Detector Help",
         ).pack(side="right")
 
         # Big colored status indicator
@@ -335,11 +376,14 @@ class SwitchSuitePanel:
         )
         self.apx_log.pack(fill="both", expand=True)
         self._append_apx_log(
-            "[WHY THIS TEST MATTERS FOR STOCK REPAIRS]\n"
-            "• A black-screen Switch stuck at ~0.42A that enumerates as NVIDIA APX (VID_0955 PID_7321)\n"
-            "  proves the Tegra APU, Main PMIC (MAX77620), DRAM, and USB-C D+/D- data lines are ALIVE!\n"
-            "• In that case, stop chasing M92T36/BQ24193 and inspect the eMMC NAND or OLED CMD/DAT0 lines.\n"
-            "• Conversely, if VID_057E PID_2000 enumerates, the Switch booted into Horizon OS — check LCD/backlight/P13USB."
+            "[WHY THIS TEST MATTERS FOR SWITCH 1 & SWITCH 2 REPAIRS]\n"
+            "• SWITCH 1 (HAC/HDH/HEG): A black-screen Switch stuck at ~0.42A that enumerates as NVIDIA APX\n"
+            "  (VID_0955 PID_7321) proves the Tegra APU, MAX77620 PMIC, DRAM, and USB-C D+/D- lines are ALIVE!\n"
+            "  Stop chasing M92T36/BQ24193 and inspect eMMC NAND or OLED CMD/DAT0 lines.\n"
+            "• SWITCH 2 (BEE-001 / GMLX30-A1): Test BOTH Top and Bottom USB-C ports independently! If VID_057E\n"
+            "  enumerates on one port and not the other, you immediately isolate a damaged USB-C port or trace.\n"
+            "• NORMAL OS USB (VID_057E): Console booted into Horizon OS — if screen is black, check LCD/backlight\n"
+            "  FPC, display rails, or TV dock output (Bottom port only on Switch 2)."
         )
 
     def _append_apx_log(self, msg: str) -> None:
@@ -405,28 +449,38 @@ class SwitchSuitePanel:
     def _build_errors_tab(self) -> None:
         pad = {"padx": 10, "pady": 4}
 
-        top = ttk.LabelFrame(self.tab_errors, text="1. Search Nintendo Switch Error Codes & Solid Color Screens", padding=8)
+        top = ttk.LabelFrame(self.tab_errors, text="1. Search Nintendo Switch & Switch 2 Error Codes / Screens", padding=8)
         top.pack(fill="x", **pad)
         ttk.Label(top, text="Filter (Code or Symptom):").pack(side="left")
-        ttk.Entry(top, textvariable=self.err_query_var, width=32).pack(side="left", padx=(6, 10))
+        ttk.Entry(top, textvariable=self.err_query_var, width=28).pack(side="left", padx=(6, 12))
         self.err_query_var.trace_add("write", lambda *_: self._refresh_error_table())
-        ttk.Label(top, text="Right-click any row to Copy or Google Search", font=("Segoe UI", 8), foreground="#4b5563").pack(side="left")
+        ttk.Label(top, text="Console:").pack(side="left")
+        for g in ("All", "Switch 1", "Switch 2"):
+            ttk.Radiobutton(
+                top,
+                text=g,
+                value=g,
+                variable=self.err_gen_var,
+                command=self._refresh_error_table,
+            ).pack(side="left", padx=4)
+        ttk.Label(top, text="Right-click any row to Copy, Search, or Pop Out IC", font=("Segoe UI", 8), foreground="#4b5563").pack(side="right")
 
-        tbl_frame = ttk.LabelFrame(self.tab_errors, text="2. Switch Hardware Error Code & Screen Reference", padding=6)
+        tbl_frame = ttk.LabelFrame(self.tab_errors, text="2. Switch & Switch 2 Hardware Error Code Reference", padding=6)
         tbl_frame.pack(fill="both", expand=True, **pad)
         tw = ttk.Frame(tbl_frame)
         tw.pack(fill="both", expand=True)
 
-        cols = ("code", "subsys", "summary", "checks")
+        cols = ("code", "gen", "subsys", "summary", "checks")
         self.err_tree = ttk.Treeview(tw, columns=cols, show="headings", selectmode="browse")
         for col, title, width, anchor in [
-            ("code", "Error / Screen", 120, "center"),
+            ("code", "Error / Symptom", 125, "center"),
+            ("gen", "Console", 80, "center"),
             ("subsys", "Subsystem", 130, "center"),
-            ("summary", "Meaning", 280, "w"),
-            ("checks", "Bench Repair Checks", 420, "w"),
+            ("summary", "Meaning", 270, "w"),
+            ("checks", "Bench Repair Checks", 400, "w"),
         ]:
             self.err_tree.heading(col, text=title)
-            self.err_tree.column(col, width=width, minwidth=60, anchor=anchor, stretch=(col == "checks"))
+            self.err_tree.column(col, width=width, minwidth=55, anchor=anchor, stretch=(col == "checks"))
 
         self.err_tree.tag_configure("fatal", background="#fde8e8")
         self.err_tree.tag_configure("storage", background="#fef3c7")
@@ -445,14 +499,19 @@ class SwitchSuitePanel:
         for item in self.err_tree.get_children():
             self.err_tree.delete(item)
         q = self.err_query_var.get().strip().lower()
+        gen = self.err_gen_var.get()
         items = [
             e
             for e in SWITCH_ERROR_CODES
-            if not q
-            or q in e.code.lower()
-            or q in e.subsystem.lower()
-            or q in e.summary.lower()
-            or q in e.checks.lower()
+            if (gen == "All" or e.generation == "Both" or e.generation == gen)
+            and (
+                not q
+                or q in e.code.lower()
+                or q in e.generation.lower()
+                or q in e.subsystem.lower()
+                or q in e.summary.lower()
+                or q in e.checks.lower()
+            )
         ]
         self.displayed_errors = items
         for idx, e in enumerate(items):
@@ -460,7 +519,7 @@ class SwitchSuitePanel:
                 "",
                 "end",
                 iid=str(idx),
-                values=(e.code, e.subsystem, e.summary, e.checks),
+                values=(e.code, e.generation, e.subsystem, e.summary, e.checks),
                 tags=(e.severity,),
             )
 
@@ -478,15 +537,19 @@ class SwitchSuitePanel:
             label=f"Copy Code ({e.code})",
             command=lambda c=e.code: (self.root.clipboard_clear(), self.root.clipboard_append(c)),
         )
+        search_prefix = "Nintendo Switch 2 error " if e.generation == "Switch 2" else "Nintendo Switch error "
         menu.add_command(
-            label=f'Google Search: "Nintendo Switch error {e.code}"',
-            command=lambda c=e.code: webbrowser.open(f"https://www.google.com/search?q={quote_plus('Nintendo Switch error ' + c)}"),
+            label=f'Google Search: "{search_prefix}{e.code}"',
+            command=lambda c=e.code, sp=search_prefix: webbrowser.open(
+                f"https://www.google.com/search?q={quote_plus(sp + c)}"
+            ),
         )
         if e.ic_ids:
             menu.add_separator()
             for ic_id in e.ic_ids:
+                short_ic = ic_id.replace("switch2_", "").replace("switch_", "").upper()
                 menu.add_command(
-                    label=f"Pop Out IC Reference ({ic_id.replace('switch_', '').upper()})",
+                    label=f"Pop Out IC Reference ({short_ic})",
                     command=lambda cid=ic_id: self._on_popout_ic(cid),
                 )
         try:
